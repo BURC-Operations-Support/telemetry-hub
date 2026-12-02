@@ -1,0 +1,5 @@
+# Optional starter file. Pass its path explicitly to load_config.
+postgres:
+  # Set host and database here or via POSTGRES_HOST and POSTGRES_DB.
+  port: 5432
+  connect_timeout: 5
