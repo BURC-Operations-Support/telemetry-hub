@@ -1,0 +1,33 @@
+# Run through make test-postgres for a uniquely named, disposable project.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: telemetry_test
+      POSTGRES_PASSWORD: disposable_test_only
+      POSTGRES_DB: telemetry_test
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "telemetry_test", "-d", "telemetry_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  test:
+    build:
+      context: .
+      target: postgres-test
+    working_dir: /workspace
+    volumes:
+      - .:/workspace:ro
+    environment:
+      TELEMETRY_POSTGRES_TEST: "1"
+      PYTHONPATH: /workspace/src
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["/opt/venv/bin/python", "-m", "pytest", "-p", "no:cacheprovider", "-m", "postgres_integration", "tests/integration/postgres"]
+
+networks:
+  default:
+    internal: true

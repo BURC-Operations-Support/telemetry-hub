@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help init-env setup test lint format check reset-environment verify-build ci verify-runtime
+.PHONY: help init-env setup test lint format check reset-environment verify-build ci verify-runtime test-postgres
 
 RUNTIME_IMAGE ?= telemetryhub:local
 PLATFORM ?=
@@ -50,6 +50,9 @@ reset-environment: init-env ## Environment | Rebuild and recheck development whi
 
 test: init-env ## Quality | Run the Python tests
 	$(call compose_checks,$(pytest))
+
+test-postgres: ## Quality | Run PostgreSQL integration tests against a disposable database
+	@bash scripts/test-postgres.sh
 
 lint: init-env ## Quality | Check Python lint rules
 	$(call compose_checks,$(ruff_lint))

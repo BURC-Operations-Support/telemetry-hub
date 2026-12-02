@@ -1,3 +1,5 @@
+"""Check the Compose development database directly through Psycopg."""
+
 import os
 
 import psycopg

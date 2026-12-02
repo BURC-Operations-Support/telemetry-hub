@@ -18,10 +18,12 @@ flowchart TD
     Bootstrap -. "construct and inject" .-> API["API implementation"]
     API -. "implements" .-> Boundary
     API -. "calls" .-> Services["Application services"]
-    Services -. "use" .-> Ports["Approved application-facing protocols"]
-    Adapters["PostgreSQL and other infrastructure adapters"] -. "implement" .-> Ports
-    Bootstrap -. "construct using explicit inputs" .-> Adapters
-    Adapters -. "connect to configured endpoints" .-> Infrastructure["On-premises infrastructure"]
+    Services -. "use" .-> Ports["Domain-specific persistence contracts"]
+    Persistence["Concrete domain persistence"] -. "implements" .-> Ports
+    Persistence -. "uses" .-> Client["PostgreSQL client infrastructure"]
+    Bootstrap -. "construct and inject" .-> Persistence
+    Bootstrap -. "construct using explicit inputs" .-> Client
+    Client -. "connects to configured endpoint" .-> Infrastructure["PostgreSQL server"]
 ```
 
 The CLI owns command dispatch and resolves the deployment environment, config, and credentials. It passes validated objects to `bootstrap()`. Bootstrap will construct infrastructure, services, and the API in dependency order using explicit constructor arguments. Services will implement use cases against application-facing contracts. They receive their collaborators from bootstrap and never resolve environment variables, read settings files, or construct infrastructure clients.
@@ -94,9 +96,11 @@ Candidate record fields include event classification, component and execution-no
 | Process entry, settings, composition, and lifecycle | Architect owns `cli.py`, `__main__.py`, `config.py`, `secrets.py`, `environment.py`, `bootstrap.py`, and `application.py`. | Wire a real service graph after the required dependencies and contracts exist. |
 | Logical data model and use cases | Architect approves domain models, service operations, and shared contracts. | Add modules when the first use case and its logical data model are agreed. |
 | Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
-| PostgreSQL | Persistence contributor owns `postgres_adapter.py` within the approved contract. | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
+| PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
 | Blob storage, serialization, data processing, and distributed infrastructure | Contributors own concrete implementations once each work package names its contract and location. | Approve object and payload contracts, backend or format choices, and deployment requirements before creating packages. |
+
+Application services will use architect-approved domain persistence contracts. Concrete persistence implementations may call PostgreSQL client infrastructure and use explicit, parameterized Psycopg 3 SQL internally. Driver types and generic SQL execution stay behind the application-facing boundary. The lead architect defines semantic transaction boundaries. The client contributor proposes mechanics that support them. Server administration is a separate infrastructure responsibility.
 
 The existing application-facing Protocol is `ServiceBoundary` in `application.py`. Introduce future persistence, blob, or processing Protocols at their application consumer boundary when the first operation and its failure semantics are understood. Shared contracts and changes to their signatures, semantics, data types, or lifecycle rules require architect approval.
 

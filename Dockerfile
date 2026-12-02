@@ -41,6 +41,13 @@ RUN /usr/local/bin/verify-platform.sh
 
 CMD ["bash"]
 
+# Dependencies for the disposable PostgreSQL test runner. Install them at
+# build time so the running tests can use an internal-only Compose network.
+FROM development AS postgres-test
+
+COPY .python-version pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
+
 # ------------------------------------------------------------
 # Stage 2: Builder
 # Copies development build context into /workspace
