@@ -50,7 +50,8 @@ CMD ["bash"]
 
 FROM development AS builder
 
-COPY . .
+COPY .python-version pyproject.toml uv.lock README.md ./
+COPY src/ ./src/
 
 RUN uv sync --locked --no-dev --no-install-project \
     && uv build --wheel \

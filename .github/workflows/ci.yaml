@@ -9,13 +9,15 @@ on:
 permissions:
   contents: read
 
-jobs: 
+jobs:
   verify:
     runs-on: ubuntu-latest
 
     steps:
       - name: check-out-repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: verify-runner
         run: |
@@ -26,9 +28,107 @@ jobs:
       - name: ci-checks
         run: make ci
       - name: store-wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: telemetryhub-dist
           path: dist/
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
+
+  runtime:
+    name: runtime (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build runtime
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          target: runtime
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          provenance: false
+          tags: telemetryhub:validated-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Smoke-test installed runtime
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          image="telemetryhub:validated-$ARCH"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "linux/$ARCH"
+          docker run --rm --network none --platform "linux/$ARCH" "$image"
+      - name: Save validated image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          reference="telemetryhub:validated-$ARCH"
+          archive="$RUNNER_TEMP/runtime.tar"
+          docker save --output "$archive" "$reference"
+          config=$(bash scripts/runtime-archive-config.sh "$archive" "$reference")
+          docker image inspect "$reference" |
+            jq -e --arg reference "$reference" --arg config "$config" '.[0] | {
+              reference: $reference, os: .Os, architecture: .Architecture,
+              image_id: .Id, config_digest: $config, revision: .Config.Labels["org.opencontainers.image.revision"]
+            }' > "$RUNNER_TEMP/image.json"
+      - name: Upload validated image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/runtime.tar
+            ${{ runner.temp }}/image.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: [verify, runtime]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: ghcr-runtime-publication
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: runtime-amd64
+          path: ${{ runner.temp }}/validated-images/runtime-amd64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: runtime-arm64
+          path: ${{ runner.temp }}/validated-images/runtime-arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32 # v0.2.0
+        with:
+          release: v0.11.7
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish validated SHA image and advance latest
+        run: bash scripts/publish-runtime.sh "$RUNNER_TEMP/validated-images"
