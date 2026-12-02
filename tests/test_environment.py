@@ -28,12 +28,13 @@ def test_environment_requires_an_explicit_supported_value(env: dict[str, str]) -
         resolve_environment(environ=env)
 
 
-def test_configuration_modules_import_without_application_io() -> None:
+def test_runtime_modules_import_without_application_io() -> None:
     subprocess.run(
         [
             sys.executable,
             "-c",
             """
+import argparse
 import builtins
 import io
 import os
@@ -48,9 +49,12 @@ builtins.open = io.open = os.open = pathlib.Path.open = forbidden
 socket.socket = socket.create_connection = forbidden
 type(os.environ).__getitem__ = forbidden
 
+import telemetryhub.__main__
 import telemetryhub.config
 import telemetryhub.environment
+import telemetryhub.postgres_adapter
 import telemetryhub.secrets
+import telemetryhub.telemetry_api
 """,
         ],
         check=True,

@@ -1,9 +1,11 @@
-# TODO: Implement PostgresAdapter wrapper class
-class PostgresAdapter:
-    # TODO: Implement PostgresAdapter constructor
-    def __init__(self):
-        raise NotImplementedError
+"""Implementation site for the future PostgreSQL persistence adapter."""
 
-    # TODO: Implement PostgresAdapter startup sequence
-    def start(self):
-        raise NotImplementedError
+from telemetryhub.config import PostgresConfig
+from telemetryhub.secrets import PostgresCredentials
+
+
+class PostgresAdapter:
+    def __init__(self, *, config: PostgresConfig, credentials: PostgresCredentials) -> None:
+        # TODO(PostgreSQL persistence): Implement the architect-approved contract
+        # and resource ownership rules in docs/architecture.md.
+        raise NotImplementedError("PostgreSQL persistence is not implemented.")

@@ -1,0 +1,109 @@
+# Telemetry Hub application architecture
+
+Telemetry Hub has a process entry point, a composition root, and an application lifecycle boundary. The installed package runs its smoke check today. The service command validates deployment inputs and reports that the API and application services are unavailable.
+
+## Logical components
+
+Solid arrows show implemented dependencies. Dashed arrows show intended dependencies once the corresponding contracts and implementations exist.
+
+```mermaid
+flowchart TD
+    Entry["Console script or python -m telemetryhub"] --> CLI["cli.py"]
+    CLI --> Smoke["Packaging smoke"]
+    CLI --> Settings["Deployment environment, AppConfig, AppSecrets"]
+    CLI --> Bootstrap["bootstrap.py · resource ownership"]
+    Settings --> Bootstrap
+    Bootstrap -. "construct and inject" .-> App["Application"]
+    App --> Boundary["ServiceBoundary protocol"]
+    Bootstrap -. "construct and inject" .-> API["API implementation"]
+    API -. "implements" .-> Boundary
+    API -. "calls" .-> Services["Application services"]
+    Services -. "use" .-> Ports["Approved application-facing protocols"]
+    Adapters["PostgreSQL and other infrastructure adapters"] -. "implement" .-> Ports
+    Bootstrap -. "construct using explicit inputs" .-> Adapters
+    Adapters -. "connect to configured endpoints" .-> Infrastructure["On-premises infrastructure"]
+```
+
+The CLI owns command dispatch and resolves the deployment environment, config, and credentials. It passes validated objects to `bootstrap()`. Bootstrap will construct infrastructure, services, and the API in dependency order using explicit constructor arguments. Services will implement use cases against application-facing contracts. They receive their collaborators from bootstrap and never resolve environment variables, read settings files, or construct infrastructure clients.
+
+The application process can connect to databases, storage, and auxiliary services on separate hosts. Their endpoints belong to deployment settings. Host placement, replication, cluster membership, and infrastructure administration belong to a separate deployment design.
+
+## Lifecycle and ownership
+
+1. The process entry point opens the `bootstrap()` context with validated settings and credentials.
+2. The composition root owns acquired resources through an `ExitStack`. Register cleanup immediately after each successful acquisition or enter the resource's context manager. Registration order must allow later dependencies to close before the resources they use.
+3. Bootstrap yields an `Application` after construction completes. `Application.run()` delegates to the injected `ServiceBoundary.run()` for the lifetime of the service.
+4. The service boundary stops the work it started before returning from orderly shutdown or propagating a failure. Exiting bootstrap releases registered resources in reverse order after normal return, run failure, interruption, or partial construction failure.
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant Bootstrap
+    participant Stack as ExitStack
+    participant App as Application
+    CLI->>Bootstrap: Enter with validated settings
+    Bootstrap->>Stack: Register acquired resources
+    alt Construction succeeds
+        Bootstrap-->>CLI: Yield Application
+        CLI->>App: Run the injected service boundary
+        App-->>CLI: Return or raise
+        CLI->>Bootstrap: Exit context
+        Bootstrap->>Stack: Unwind registered resources
+    else Construction fails
+        Bootstrap->>Stack: Unwind registered resources
+        Bootstrap-->>CLI: Propagate failure
+    end
+```
+
+`ServiceBoundary.run(self) -> None` is a blocking **process boundary**. An implementation can drive a synchronous server or an asynchronous runtime internally. Readiness and event-loop ownership are decisions for the first concrete API and resource lifecycles. Any asynchronous resources will need explicit ownership, including acquisition and cleanup on the appropriate loop. The existing stack owns resources that expose synchronous context managers or cleanup callbacks.
+
+### Shutdown and diagnostics
+
+The process installs no signal handlers. With Python's usual SIGINT handler, an interrupt during composition, service execution, or context unwinding is delivered as `KeyboardInterrupt`. If it unwinds the service context and reaches the CLI handler, the CLI returns 130. A signal delivered before that handler is active, or a further interrupt during cleanup, has no application-level cleanup guarantee. SIGTERM has no graceful path into the Python context. A regular POSIX process terminates by default, and container PID 1 behavior can differ. Deployments cannot rely on either case to release Python-managed resources on SIGTERM.
+
+Real service integration must define who handles both signals and how they request an orderly, bounded shutdown. The boundary should stop accepting work, drain or cancel active work according to policy, and finish its own activity before bootstrap closes borrowed resources. Bootstrap remains the sole owner of resources it acquired. Test both signals at the process boundary and verify shutdown under the deployment stop deadline, including the chosen behavior for timeout or repeated signals.
+
+The composition root currently raises `ServiceUnavailableError` before acquiring anything. The CLI reports validation and service failures on stderr. Its generic unexpected-failure message protects sensitive driver or server details and is temporary. Before production, provide redacted operational diagnostics that identify the failure phase and support correlation while keeping credential values and sensitive exception payloads out of output.
+
+## Internal auditability
+
+Telemetry Hub requires a structured, queryable internal audit trail to reconstruct its own activity, operational decisions, failures, recovery actions, and state evolution across machines. Operational software logs support troubleshooting. Internal audit records support reconstruction and accountability. Robot telemetry represents the behavior of external robots. Each concern has its own logical contract even if physical infrastructure is shared. Auditability does not require event sourcing.
+
+```mermaid
+flowchart LR
+    CLI["Process composition roots"] -. "construct and inject" .-> Recorder["Audit recorder and owned resources"]
+    Producers["Application services, API, adapters, and workers"] -. "emit via injected contract" .-> Port["Future application-facing audit recording contract"]
+    Recorder -. "implements" .-> Port
+    Recorder -. "record and deliver" .-> Store["Queryable internal audit trail"]
+    Recorder -. "report recording failures" .-> Diagnostics["Operational diagnostics"]
+    Robots["External robots"] -. "produce" .-> Telemetry["Robot telemetry"]
+```
+
+Place the eventual recording contract at an architect-owned application-facing boundary, shared by components that need to emit audit events. Keep concrete persistence and delivery behind that boundary. Producers receive an explicit dependency and neither write audit tables nor construct audit clients. Each process composition root owns the recording resources it acquires and wires them into its local producers, including distributed workers. Define shutdown order and any required audit flush before closing dependencies such as a database or transport. No recorder or recording Protocol is wired today.
+
+Candidate record fields include event classification, component and execution-node identity, service instance and software revision, occurrence and recording times, correlation and causation IDs, outcome, state transition, failure or recovery details, performance measurements, and structured event-specific metadata. These are inputs to the logical design.
+
+- **Failure and delivery.** Decide how each event class behaves when the database, storage, or network is unavailable. Define durability, delivery and retry guarantees, and which state changes need transactional consistency with their audit records. Provide a bounded fallback diagnostic path when persistence fails and keep it independent of the failing recorder to avoid recursion.
+- **Concurrent and distributed production.** Define the ordering guarantees and causal links needed to reconstruct activity across machines. Timestamps help describe when events occurred. Causal reconstruction also needs explicit relationships or ordering guarantees.
+- **Data protection and operating costs.** Keep secrets and sensitive payloads out of audit records, including fallback diagnostics. Define access, retention, storage growth limits, and the acceptable recording cost for each event class.
+
+## Ownership and implementation locations
+
+| Work area | Location and ownership | Work remaining |
+| --- | --- | --- |
+| Process entry, settings, composition, and lifecycle | Architect owns `cli.py`, `__main__.py`, `config.py`, `secrets.py`, `environment.py`, `bootstrap.py`, and `application.py`. | Wire a real service graph after the required dependencies and contracts exist. |
+| Logical data model and use cases | Architect approves domain models, service operations, and shared contracts. | Add modules when the first use case and its logical data model are agreed. |
+| Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
+| PostgreSQL | Persistence contributor owns `postgres_adapter.py` within the approved contract. | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
+| API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
+| Blob storage, serialization, data processing, and distributed infrastructure | Contributors own concrete implementations once each work package names its contract and location. | Approve object and payload contracts, backend or format choices, and deployment requirements before creating packages. |
+
+The existing application-facing Protocol is `ServiceBoundary` in `application.py`. Introduce future persistence, blob, or processing Protocols at their application consumer boundary when the first operation and its failure semantics are understood. Shared contracts and changes to their signatures, semantics, data types, or lifecycle rules require architect approval.
+
+Find the agreed contract and implementation path in the work package and this table. Contributors choose implementation details within the approved contract and propose changes that affect other components. Test the concrete subsystem with explicit inputs and dependencies. Use in-memory doubles for consumer tests, and use disposable infrastructure only in subsystem integration tests that need it. Composition tests can check dependency assembly and cleanup with test doubles. The full service graph is unnecessary for subsystem development.
+
+## TODOs and architecture decisions
+
+Use `TODO(work package)` for substantive missing functionality. Point to its contract or design section, state what must be delivered, and record which decisions the contributor owns. Include known acceptance criteria. For composition, the current acceptance criteria are explicit dependency construction, no import-time acquisition, and reverse-order cleanup for normal and failed startup. For PostgreSQL, the approved settings and credentials must be injected. For API integration, the injected boundary must stop its activity before the composition root releases its resources. For internal audit integration, define the approved producer contract, delivery guarantees, fallback diagnostics, and shutdown order before adding dependencies. Each subsystem needs tests for its approved contract.
+
+For future cross-subsystem decisions, add a short numbered ADR under `docs/adr/` after recording its status. Include context, decision, alternatives considered, consequences, and the approval or supersession record. Use proposed status while a decision is under review. Record accepted choices only after architect approval.
