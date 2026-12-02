@@ -21,7 +21,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    build: .
+    build:
+      context: .
+      target: development
     working_dir: /workspace
     volumes:
       - .:/workspace
