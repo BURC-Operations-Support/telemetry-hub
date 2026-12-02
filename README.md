@@ -2,9 +2,9 @@
 
 Telemetry Hub is the Boston University Robotics Club (BURC) project for collecting, storing, and using robotics telemetry. It is intended to support robot experiments, testing, and operations through an on-premises system that can distribute computing and storage across multiple machines.
 
-**Available today** — a Python 3.14 package, a Docker Compose development environment with PostgreSQL 18, a database connectivity probe, and CI for quality checks, Python distributions, and runtime images. The runtime executable is a packaging smoke implementation. It prints `Hello from telemetry-hub!` and exits successfully.
+**Available today** — a Python 3.14 package, a Docker Compose development environment with PostgreSQL 18, a database connectivity probe, typed configuration and secret loaders, and CI for quality checks, Python distributions, and runtime images. The runtime executable is a packaging smoke implementation. It prints `Hello from telemetry-hub!` and exits successfully.
 
-**Planned** — a long-running application with explicit composition and configuration, telemetry ingestion and APIs, PostgreSQL persistence, blob storage, serialization, and distributed communications. The ThinkPad is intended to host the primary application, API, and orchestration functions. An OptiPlex, Raspberry Pi compute modules, and available SSDs and HDDs may host database services, blob storage, auxiliary computation, or redundancy. Service placement, replication, and failure recovery remain design work. Production infrastructure endpoints will need to be configurable across hosts.
+**Planned** — a long-running application with explicit composition and runtime settings wired into its services, telemetry ingestion and APIs, PostgreSQL persistence, blob storage, serialization, and distributed communications. The ThinkPad is intended to host the primary application, API, and orchestration functions. An OptiPlex, Raspberry Pi compute modules, and available SSDs and HDDs may host database services, blob storage, auxiliary computation, or redundancy. Service placement, replication, and failure recovery remain design work. Production infrastructure endpoints will need to be configurable across hosts.
 
 ## Get started
 
@@ -44,7 +44,31 @@ Compose starts `postgres:18-alpine` with a health check and a named `postgres_da
 
 `.env.example` documents `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` for local development. Compose supplies `POSTGRES_HOST` and `POSTGRES_PORT` to `dev`. The standalone Python probe reads those five variables from its process environment. For host execution, export the values explicitly and use the host endpoint. Keep real credentials out of Git, Docker build arguments, and command output. `.env` is ignored by Git and excluded from builds. The example credentials are for disposable development databases.
 
-`config.yaml` and Python settings modules are scaffolding. The executable currently reads no application configuration or secrets. Production secret injection and network endpoint contracts remain to be designed.
+The installed executable still runs a packaging smoke check. It needs no settings, credentials, deployment identity, or database. The loaders below are ready for the future application bootstrap. The standalone PostgreSQL probe continues to use its original environment variables directly.
+
+#### Runtime settings contracts
+
+| Concept | Contract |
+| --- | --- |
+| Build profile | Docker's `development` and `runtime` targets produce images with different contents. `TELEMETRY_BUILD_PROFILE` remains image metadata. Its existing values are `development` and `production` respectively. |
+| Deployment environment | `resolve_environment()` requires an explicit `TELEMETRY_ENV` of `local`, `test`, or `production` when called. It is independent of the build profile. The same runtime image can run in each environment. |
+| Application configuration | `load_config(path=None, *, environ=None)` loads non-secret settings. Pass a path explicitly to load YAML, such as the starter `config.yaml`. A supplied path must exist. |
+| Application secrets | `load_secrets(*, environ=None)` requires `POSTGRES_USER` and `POSTGRES_PASSWORD` from the runtime environment. The environment is the initial provisioning mechanism. A future bootstrap can introduce another source while providing the same credential type to the adapter. |
+
+| YAML field | Environment override | Default and validation |
+| --- | --- | --- |
+| `postgres.host` | `POSTGRES_HOST` | Required nonblank string. Use the remote service's DNS name or address for multi-host deployments. |
+| `postgres.port` | `POSTGRES_PORT` | `5432`. Integer from 1 to 65535. |
+| `postgres.database` | `POSTGRES_DB` | Required nonblank string. |
+| `postgres.connect_timeout` | `POSTGRES_CONNECT_TIMEOUT` | `5` seconds. Positive integer, at most 2147483647. |
+
+Environment overrides take precedence over explicit YAML values, which take precedence over defaults. A supplied YAML file must contain a mapping. YAML uses safe parsing and rejects unknown fields, duplicate keys, and invalid values, including invalid YAML values that an environment override would otherwise replace. Use ASCII decimal digits for numeric environment overrides, and YAML integers for numeric YAML fields. Empty environment overrides are invalid. Load errors identify the field or file location. Passing an explicit environment mapping replaces access to the process environment, including when the mapping is empty.
+
+For local Compose use, the existing settings and example credentials supply the required values. For host execution, set `POSTGRES_HOST` and `POSTGRES_PORT` to the local published endpoint described above, and supply `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in the process environment. For a multi-host deployment, set the host, port, and database in an explicitly selected YAML file or use the corresponding runtime environment variables. No loader discovers configuration files or loads `.env` directly.
+
+Keep credentials out of YAML, tracked files, images, and logs. There are no generated or fallback credentials. Both credential fields are omitted from `repr`. Avoid serializing credential dataclasses or logging their field values. The loaders and validators raise `ConfigError`, `SecretsError`, or `DeploymentEnvironmentError` for their respective input errors.
+
+Future bootstrap code will resolve settings and credentials at the process boundary and pass `config.postgres` and `secrets.postgres` to the PostgreSQL adapter. Subsystems should consume their typed inputs directly. Bootstrap wiring, the adapter, and settings for other subsystems remain future work.
 
 ### Development and runtime images
 

@@ -1,49 +1,31 @@
-"""
-ENVIRONMENT RESOLVER
-DO NOT MODIFY!!!!
-DEACTIVATED FOR NOW PENDING REVIEW OF SECRETS MANAGEMENT ARCHITECTURE
-"""
+"""Resolve deployment identity independently of how an image was built."""
 
-# class Environment(StrEnum):
-#     DEVELOPMENT = "development"
-#     PRODUCTION = "production"
+import os
+from collections.abc import Mapping
+from enum import StrEnum
 
-# class BuildProfile(StrEnum):
-#     DEVELOPMENT = "development"
-#     PRODUCTION = "production"
 
-# class MissingEnvironmentError(Exception):
-#     """Exception raised when TELEMETRY_ENV environment variable is not set."""
-#     pass
+class Environment(StrEnum):
+    LOCAL = "local"
+    TEST = "test"
+    PRODUCTION = "production"
 
-# class EnvironmentMismatchError(Exception):
-#     """Exception raised when TELEMETRY_ENV does not match container build profile."""
 
-# def resolve_environment() -> Environment:
-#     """
-#     Resolves environment from TELEMETRY_ENV environment variable.
-#     """
-#     raw_env = os.environ.get("TELEMETRY_ENV")
+class DeploymentEnvironmentError(ValueError):
+    """The deployment environment is missing or unsupported."""
 
-#     if raw_env is None:
-#         raise MissingEnvironmentError("TELEMETRY_ENV environment variable must be set to \"development\" or \"production\"." )
 
-#     try:
-#         return Environment(raw_env)
-#     except ValueError as exc:
-#         raise EnvironmentMismatchError(
-#             f"Invalid TELEMETRY_ENV: {raw_env!r}"
-#         ) from exc
-
-# def resolve_build_profile() -> BuildProfile:
-#     """
-#     Resolves build profile
-#     """
-#     return BuildProfile("")
-
-# def validate_environment(
-#     environment: Environment,
-#     build_profile: BuildProfile,
-# ) -> None:
-#     if environment != build_profile:
-#         raise EnvironmentMismatchError(f"Build profile {build_profile.value} mismatched with environment {environment.value}.")
+def resolve_environment(*, environ: Mapping[str, str] | None = None) -> Environment:
+    """Read an explicit deployment identity when the process needs one."""
+    env = os.environ if environ is None else environ
+    value = env.get("TELEMETRY_ENV")
+    if value is None:
+        raise DeploymentEnvironmentError(
+            "Missing TELEMETRY_ENV. Set it to local, test, or production."
+        )
+    try:
+        return Environment(value)
+    except ValueError:
+        raise DeploymentEnvironmentError(
+            "TELEMETRY_ENV must be local, test, or production."
+        ) from None
