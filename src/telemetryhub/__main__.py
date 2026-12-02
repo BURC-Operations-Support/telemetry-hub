@@ -16,7 +16,11 @@ def main() -> int:
     postgres: PostgresAdapter = PostgresAdapter()
     postgres.start()
 
-    
+    # Start blob storage client
+    # Architecture TBD
+    # 
+    # Start API endpoint
+    # Architecture TBD    
 
 
     return 0
