@@ -1,6 +1,6 @@
-"""Run the package smoke entry point while application startup is under development."""
+"""Run the installed package from the console script or python -m telemetryhub."""
 
-from telemetryhub import main
+from telemetryhub.cli import main
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

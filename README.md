@@ -2,7 +2,7 @@
 
 Telemetry Hub is the Boston University Robotics Club (BURC) project for collecting, storing, and using robotics telemetry. It is intended to support robot experiments, testing, and operations through an on-premises system that can distribute computing and storage across multiple machines.
 
-**Available today** — a Python 3.14 package, a Docker Compose development environment with PostgreSQL 18, a database connectivity probe, typed configuration and secret loaders, and CI for quality checks, Python distributions, and runtime images. The runtime executable is a packaging smoke implementation. It prints `Hello from telemetry-hub!` and exits successfully.
+**Available today** — a Python 3.14 package, a Docker Compose development environment with PostgreSQL 18, a database connectivity probe, typed configuration and secret loaders, and CI for quality checks, Python distributions, and runtime images. The runtime executable supports a packaging smoke check and a service command that validates inputs. The telemetry service itself is still unavailable.
 
 **Planned** — a long-running application with explicit composition and runtime settings wired into its services, telemetry ingestion and APIs, PostgreSQL persistence, blob storage, serialization, and distributed communications. The ThinkPad is intended to host the primary application, API, and orchestration functions. An OptiPlex, Raspberry Pi compute modules, and available SSDs and HDDs may host database services, blob storage, auxiliary computation, or redundancy. Service placement, replication, and failure recovery remain design work. Production infrastructure endpoints will need to be configurable across hosts.
 
@@ -44,7 +44,9 @@ Compose starts `postgres:18-alpine` with a health check and a named `postgres_da
 
 `.env.example` documents `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` for local development. Compose supplies `POSTGRES_HOST` and `POSTGRES_PORT` to `dev`. The standalone Python probe reads those five variables from its process environment. For host execution, export the values explicitly and use the host endpoint. Keep real credentials out of Git, Docker build arguments, and command output. `.env` is ignored by Git and excluded from builds. The example credentials are for disposable development databases.
 
-The installed executable still runs a packaging smoke check. It needs no settings, credentials, deployment identity, or database. The loaders below are ready for the future application bootstrap. The standalone PostgreSQL probe continues to use its original environment variables directly.
+`telemetryhub` and `telemetryhub smoke` print `Hello from telemetry-hub!` and exit successfully. The smoke check needs no settings, credentials, deployment identity, or database.
+
+`telemetryhub serve --config PATH` resolves `TELEMETRY_ENV`, loads the selected YAML and PostgreSQL credentials, and passes the validated inputs to the composition root. Set the variables below before invoking it. With valid inputs it currently reports that the service is unavailable and exits with status 1. Invalid settings also return 1, and CLI usage errors return 2. The standalone PostgreSQL probe continues to use its original environment variables directly.
 
 #### Runtime settings contracts
 
@@ -68,7 +70,7 @@ For local Compose use, the existing settings and example credentials supply the 
 
 Keep credentials out of YAML, tracked files, images, and logs. There are no generated or fallback credentials. Both credential fields are omitted from `repr`. Avoid serializing credential dataclasses or logging their field values. The loaders and validators raise `ConfigError`, `SecretsError`, or `DeploymentEnvironmentError` for their respective input errors.
 
-Future bootstrap code will resolve settings and credentials at the process boundary and pass `config.postgres` and `secrets.postgres` to the PostgreSQL adapter. Subsystems should consume their typed inputs directly. Bootstrap wiring, the adapter, and settings for other subsystems remain future work.
+The CLI resolves settings and credentials at the process boundary. Future adapter wiring will pass `config.postgres` and `secrets.postgres` directly into the PostgreSQL constructor. See the logical component diagram, lifecycle, and contributor ownership in the [application architecture](docs/architecture.md).
 
 ### Development and runtime images
 
@@ -107,6 +109,7 @@ For a specific commit, substitute its full SHA in `docker pull ghcr.io/burc-oper
 | --- | --- |
 | `src/telemetryhub/` | Installed Python package, smoke entry point, and application scaffolding |
 | `tests/` | Python tests |
+| `docs/architecture.md` | Logical architecture, lifecycle, and contributor ownership |
 | `scripts/` | Platform and PostgreSQL connectivity checks |
 | `pyproject.toml`, `uv.lock` | Package metadata and locked dependencies |
 | `Dockerfile`, `compose.yaml`, `Makefile` | Image stages, development services, and contributor commands |
