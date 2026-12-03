@@ -109,16 +109,24 @@ Find the agreed contract and implementation path in the work package and this ta
 
 ## Engineering and testing
 
-Use explicit dependency injection and validate inputs at the owning boundary. Make failure and uncertainty observable, protect against silent corruption, and release resources deterministically. Keep diagnostics secret-safe and account for internal auditability. Document public contracts and important design decisions. Use the locked development environment and automated tests. Propose cross-subsystem changes through an ADR.
+The [BURC Software Engineering Standards](engineering-standards.md) define general verification, review, and definition-of-done requirements. Telemetry Hub applies them with the following pytest and Compose workflow.
 
 | Test category | How to use it |
 | --- | --- |
-| Architecture and scaffold | Enforce real boundaries such as import safety. These tests pass in ordinary CI and establish only the behavior they exercise. |
-| Implemented behavior | Exercise observable behavior with synthetic data, temporary resources, or explicit test doubles. Run normally in CI. |
-| Pending approved contract | Write the real assertion once the interface is stable. Mark only the intentionally unfinished capability with `pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="…")`. Use a more specific approved unfinished-capability exception where appropriate. Identify the unfinished capability in the reason. |
-| Backend integration | Exercise the real backend in disposable or explicitly isolated infrastructure. Keep ordinary tests service-free and provide a separate runnable gate. Require backend integration results once a production implementation exists. |
+| Architecture and implemented behavior | Run in the ordinary suite. Use synthetic inputs, temporary resources, or explicit test doubles for service-free tests. |
+| Pending approved contract | Once the callable interface is stable, write the behavioral assertion. Use a test-level `pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="…")`, or a specific approved unfinished-capability exception. Name the capability and work package in the reason. Keep setup outside the expected-failure scope and ensure unrelated calls cannot satisfy the marker. When needed, limit the allowance to the intended invocation. |
+| Backend integration | Run separately against isolated resources. Use the work package's integration command and require the relevant checks when production functionality is delivered. |
 
-With a strict, exception-restricted expected failure, an unexpected exception fails and an unexpected pass requires removal of the marker. Use `uv run --locked pytest --runxfail PATH` to run pending tests as ordinary tests. Use red-green-refactor for implementation branches. When semantics or signatures are unresolved, document candidate cases in the work package until they can become real tests.
+```bash
+uv run --locked pytest -rxX
+rg -n 'pytest\.mark\.xfail' tests
+uv run --locked pytest --runxfail PATH
+make test-postgres
+```
+
+The first command runs the ordinary suite and reports expected failures and unexpected passes. The search identifies pending tests when any exist. Replace `PATH` with the affected test file or node ID to disable expected-failure handling. `make test-postgres` runs the current isolated infrastructure probe. Future backend integration commands belong in their work packages.
+
+For an approved capability, review its contract and pending tests. Run the relevant tests with `--runxfail` and confirm the intended red state. Implement the capability, prove it passes with expected-failure handling disabled, remove the marker, and run the applicable gates. Submit the verification results with the change. An unexpected exception or a strict unexpected pass must fail verification. Unresolved behaviors stay as candidate cases in the work packages.
 
 ## TODOs and architecture decisions
 

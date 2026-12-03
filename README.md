@@ -112,6 +112,7 @@ For a specific commit, substitute its full SHA in `docker pull ghcr.io/burc-oper
 | --- | --- |
 | `src/telemetryhub/` | Installed Python package, smoke entry point, and application scaffolding |
 | `tests/` | Python tests |
+| `docs/engineering-standards.md` | BURC standards, engineering review, and definition of done |
 | `docs/architecture.md` | Logical architecture, lifecycle, contributor ownership, and test conventions |
 | `docs/work-packages/` | Contributor assignments and acceptance criteria |
 | `scripts/` | Platform and PostgreSQL connectivity checks |
@@ -120,6 +121,8 @@ For a specific commit, substitute its full SHA in `docker pull ghcr.io/burc-oper
 | `.github/workflows/ci.yaml` | Quality gates, runtime validation, and GHCR publication |
 
 The [blob storage work package](docs/work-packages/blob-storage.md) defines the design assignment and its Phase 4A dependencies. The workspace is `src/telemetryhub/infrastructure/blob_storage/`. V1 blob contents are logically immutable. Backend, object references, and runtime interfaces are pending design. See the [engineering and testing guide](docs/architecture.md#engineering-and-testing) for TDD and review expectations.
+
+Apply the [BURC Software Engineering Standards](docs/engineering-standards.md), including the review questions and definition of done.
 
 Work on a focused branch and keep changes within the agreed component boundary. Run `make check` before opening a pull request. Run `make ci` for changes to packaging or the database development environment, and `make verify-runtime` for changes to the Dockerfile or entry point. Include relevant test results, operational changes, and contract decisions in the pull request.
 

@@ -6,10 +6,6 @@ import pytest
 from telemetryhub.environment import DeploymentEnvironmentError, Environment, resolve_environment
 
 
-def test_python_code_executes():
-    assert True
-
-
 def test_environment_is_independent_of_image_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TELEMETRY_ENV", "production")
     assert (
