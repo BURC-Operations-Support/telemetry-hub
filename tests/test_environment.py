@@ -52,6 +52,7 @@ type(os.environ).__getitem__ = forbidden
 import telemetryhub.__main__
 import telemetryhub.config
 import telemetryhub.environment
+import telemetryhub.infrastructure.blob_storage
 import telemetryhub.postgres_adapter
 import telemetryhub.secrets
 import telemetryhub.telemetry_api

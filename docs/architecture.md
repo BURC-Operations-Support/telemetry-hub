@@ -98,13 +98,27 @@ Candidate record fields include event classification, component and execution-no
 | Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
 | PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
-| Blob storage, serialization, data processing, and distributed infrastructure | Contributors own concrete implementations once each work package names its contract and location. | Approve object and payload contracts, backend or format choices, and deployment requirements before creating packages. |
+| Blob storage | Storage contributor owns `infrastructure/blob_storage/` and its tests. The architect approves application-facing contracts, logical references, and cross-subsystem consistency. | Investigate backend and object semantics within V1 logical immutability. See the [blob storage work package](work-packages/blob-storage.md). |
+| Serialization, data processing, and distributed infrastructure | Contributors own concrete implementations once each work package names its contract and location. | Approve payload contracts, technology choices, and deployment requirements before creating packages. |
 
 Application services will use architect-approved domain persistence contracts. Concrete persistence implementations may call PostgreSQL client infrastructure and use explicit, parameterized Psycopg 3 SQL internally. Driver types and generic SQL execution stay behind the application-facing boundary. The lead architect defines semantic transaction boundaries. The client contributor proposes mechanics that support them. Server administration is a separate infrastructure responsibility.
 
 The existing application-facing Protocol is `ServiceBoundary` in `application.py`. Introduce future persistence, blob, or processing Protocols at their application consumer boundary when the first operation and its failure semantics are understood. Shared contracts and changes to their signatures, semantics, data types, or lifecycle rules require architect approval.
 
 Find the agreed contract and implementation path in the work package and this table. Contributors choose implementation details within the approved contract and propose changes that affect other components. Test the concrete subsystem with explicit inputs and dependencies. Use in-memory doubles for consumer tests, and use disposable infrastructure only in subsystem integration tests that need it. Composition tests can check dependency assembly and cleanup with test doubles. The full service graph is unnecessary for subsystem development.
+
+## Engineering and testing
+
+Use explicit dependency injection and validate inputs at the owning boundary. Make failure and uncertainty observable, protect against silent corruption, and release resources deterministically. Keep diagnostics secret-safe and account for internal auditability. Document public contracts and important design decisions. Use the locked development environment and automated tests. Propose cross-subsystem changes through an ADR.
+
+| Test category | How to use it |
+| --- | --- |
+| Architecture and scaffold | Enforce real boundaries such as import safety. These tests pass in ordinary CI and establish only the behavior they exercise. |
+| Implemented behavior | Exercise observable behavior with synthetic data, temporary resources, or explicit test doubles. Run normally in CI. |
+| Pending approved contract | Write the real assertion once the interface is stable. Mark only the intentionally unfinished capability with `pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="…")`. Use a more specific approved unfinished-capability exception where appropriate. Identify the unfinished capability in the reason. |
+| Backend integration | Exercise the real backend in disposable or explicitly isolated infrastructure. Keep ordinary tests service-free and provide a separate runnable gate. Require backend integration results once a production implementation exists. |
+
+With a strict, exception-restricted expected failure, an unexpected exception fails and an unexpected pass requires removal of the marker. Use `uv run --locked pytest --runxfail PATH` to run pending tests as ordinary tests. Use red-green-refactor for implementation branches. When semantics or signatures are unresolved, document candidate cases in the work package until they can become real tests.
 
 ## TODOs and architecture decisions
 
