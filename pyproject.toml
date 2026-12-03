@@ -25,7 +25,8 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not postgres_integration'"
+markers = ["postgres_integration: requires the disposable PostgreSQL Compose test project"]
 
 [tool.ruff]
 target-version = "py314"

@@ -18,7 +18,7 @@ make setup
 make check
 ```
 
-`make setup` creates a local `.env` if needed, builds the development image, waits for PostgreSQL, installs locked dependencies, verifies database connectivity, and runs lint and type checks. `make check` adds formatting and pytest checks. The current pytest suite is a minimal execution check.
+`make setup` creates a local `.env` if needed, builds the development image, waits for PostgreSQL, installs locked dependencies, verifies database connectivity, and runs lint and type checks. `make check` adds formatting and pytest checks. The default pytest selection covers unit and architecture tests.
 
 ### Developer commands
 
@@ -29,6 +29,7 @@ Run these commands from the repository root. `make` opens the same self-containe
 | `make init-env` | Create `.env` from `.env.example` when absent. |
 | `make setup` | Build and verify the local development environment. |
 | `make test` / `make lint` | Run pytest or Ruff lint respectively. |
+| `make test-postgres` | Run PostgreSQL integration tests in an isolated, disposable Compose project. |
 | `make format` | Rewrite Python files with Ruff. Review the resulting diff. |
 | `make check` | Check formatting, lint, types, and tests. |
 | `make reset-environment` | Rebuild and check the development environment while retaining the database volume. |
@@ -39,6 +40,8 @@ Run these commands from the repository root. `make` opens the same self-containe
 Compose commands stop the `dev` and `postgres` services they bring up, including on check failures. Services that were already running are left running after validation. Compose may recreate them if their configuration or image changed. `docker compose stop` stops services while keeping data. **Destructive:** `docker compose down --volumes` deletes this project's named PostgreSQL volume and its data. Ordinary Make targets preserve the volume.
 
 ### PostgreSQL and configuration
+
+The [PostgreSQL work package](docs/work-packages/postgresql.md) describes the client workspace, approved boundaries, and contributor milestones. Run service-free unit tests with `uv run --locked pytest` on a host with Python 3.14 and uv. Use `make test-postgres` for the opt-in disposable database test.
 
 Compose starts `postgres:18-alpine` with a health check and a named `postgres_data` volume. Inside Compose, `dev` connects to `postgres:5432`. Host tools can connect to the published development endpoint, `127.0.0.1:5433`. These addresses describe local development only.
 
