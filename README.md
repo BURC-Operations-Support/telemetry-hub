@@ -4,7 +4,7 @@ Telemetry Hub is the Boston University Robotics Club (BURC) project for collecti
 
 **Available today** — a Python 3.14 package, a Docker Compose development environment with PostgreSQL 18, a database connectivity probe, typed configuration and secret loaders, and CI for quality checks, Python distributions, and runtime images. The runtime executable supports a packaging smoke check and a service command that validates inputs. The telemetry service itself is still unavailable.
 
-**Planned** — a long-running application with explicit composition and runtime settings wired into its services, telemetry ingestion and APIs, PostgreSQL persistence, blob storage, serialization, and distributed communications. The ThinkPad is intended to host the primary application, API, and orchestration functions. An OptiPlex, Raspberry Pi compute modules, and available SSDs and HDDs may host database services, blob storage, auxiliary computation, or redundancy. Service placement, replication, and failure recovery remain design work. Production infrastructure endpoints will need to be configurable across hosts.
+**Planned** — a long-running application with explicit composition and runtime settings wired into its services, telemetry ingestion and APIs, PostgreSQL persistence, blob storage, serialization, and distributed communications. The ThinkPad is intended as the initial application and API host. An OptiPlex, Raspberry Pi compute modules, and available SSDs and HDDs may host database services, blob storage, auxiliary computation, or redundancy. Hardware capabilities, physical placement, redundancy, and recovery guarantees remain to be established. Production infrastructure endpoints will need to be configurable across hosts.
 
 ## Get started
 
@@ -115,12 +115,15 @@ For a specific commit, substitute its full SHA in `docker pull ghcr.io/burc-oper
 | `docs/engineering-standards.md` | BURC standards, engineering review, and definition of done |
 | `docs/architecture.md` | Logical architecture, lifecycle, contributor ownership, and test conventions |
 | `docs/work-packages/` | Contributor assignments and acceptance criteria |
+| `docs/infrastructure/` | Physical infrastructure workspace and inventory template |
 | `scripts/` | Platform and PostgreSQL connectivity checks |
 | `pyproject.toml`, `uv.lock` | Package metadata and locked dependencies |
 | `Dockerfile`, `compose.yaml`, `Makefile` | Image stages, development services, and contributor commands |
 | `.github/workflows/ci.yaml` | Quality gates, runtime validation, and GHCR publication |
 
 The [blob storage work package](docs/work-packages/blob-storage.md) defines the design assignment and its Phase 4A dependencies. The workspace is `src/telemetryhub/infrastructure/blob_storage/`. V1 blob contents are logically immutable. Backend, object references, and runtime interfaces are pending design. See the [engineering and testing guide](docs/architecture.md#engineering-and-testing) for TDD and review expectations.
+
+The [distributed infrastructure work package](docs/work-packages/distributed-infrastructure.md) covers physical inventory, topology, deployment, and operations in coordination with the PostgreSQL and blob storage contributors. Phase 4A owns logical telemetry and audit semantics. [Infrastructure workspace](docs/infrastructure/README.md)
 
 Apply the [BURC Software Engineering Standards](docs/engineering-standards.md), including the review questions and definition of done.
 

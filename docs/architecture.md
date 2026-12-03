@@ -28,7 +28,11 @@ flowchart TD
 
 The CLI owns command dispatch and resolves the deployment environment, config, and credentials. It passes validated objects to `bootstrap()`. Bootstrap will construct infrastructure, services, and the API in dependency order using explicit constructor arguments. Services will implement use cases against application-facing contracts. They receive their collaborators from bootstrap and never resolve environment variables, read settings files, or construct infrastructure clients.
 
-The application process can connect to databases, storage, and auxiliary services on separate hosts. Their endpoints belong to deployment settings. Host placement, replication, cluster membership, and infrastructure administration belong to a separate deployment design.
+## Physical deployment
+
+Application composition assembles application dependencies and manages their lifetimes. Logical software architecture defines the behavior and contracts of those dependencies. Physical deployment determines where processes and data run or reside. Distributed administration operates and recovers the hosts, networks, storage, and services.
+
+The application can connect to services on separate hosts through runtime-configurable endpoints and explicit credentials. Physical devices, host preparation, and operational control stay outside application contracts. The topology and failure guarantees remain open. Phase 4A owns logical telemetry and audit semantics. [Distributed infrastructure work package](work-packages/distributed-infrastructure.md)
 
 ## Lifecycle and ownership
 
@@ -99,7 +103,8 @@ Candidate record fields include event classification, component and execution-no
 | PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
 | Blob storage | Storage contributor owns `infrastructure/blob_storage/` and its tests. The architect approves application-facing contracts, logical references, and cross-subsystem consistency. | Investigate backend and object semantics within V1 logical immutability. See the [blob storage work package](work-packages/blob-storage.md). |
-| Serialization, data processing, and distributed infrastructure | Contributors own concrete implementations once each work package names its contract and location. | Approve payload contracts, technology choices, and deployment requirements before creating packages. |
+| Distributed infrastructure | Infrastructure contributor owns physical deployment design and operations guidance, with PostgreSQL and blob owners coordinating service deployment. | Verify equipment, propose topology and operational guarantees, and seek approval for changes to shared contracts. See the [distributed infrastructure work package](work-packages/distributed-infrastructure.md). |
+| Serialization and data processing | Contributors own concrete implementations once each work package names its contract and location. | Approve payload contracts, technology choices, and deployment requirements before creating packages. |
 
 Application services will use architect-approved domain persistence contracts. Concrete persistence implementations may call PostgreSQL client infrastructure and use explicit, parameterized Psycopg 3 SQL internally. Driver types and generic SQL execution stay behind the application-facing boundary. The lead architect defines semantic transaction boundaries. The client contributor proposes mechanics that support them. Server administration is a separate infrastructure responsibility.
 
