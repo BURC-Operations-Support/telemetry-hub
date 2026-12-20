@@ -34,7 +34,7 @@ ENV TELEMETRY_BUILD_PROFILE="development"
 RUN uv python install 3.14
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates jq \
     && rm -rf /var/lib/apt/lists/*
 
 RUN /usr/local/bin/verify-platform.sh

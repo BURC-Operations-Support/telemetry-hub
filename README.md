@@ -8,7 +8,7 @@ Telemetry Hub is the Boston University Robotics Club (BURC) project for collecti
 
 ## Get started
 
-Install Git, Make, Docker with a running Linux container engine, Docker Compose v2 with `up --wait`, and Docker Buildx. Initial builds need access to container registries, Ubuntu package repositories, and Python tooling and package downloads. The development image supplies Ubuntu 26.04, Python 3.14, and uv. The repository uses Psycopg, PyYAML, pytest, Ruff, and Pyright. Host Python and uv are optional for the Docker workflow.
+Install Git, Make, Docker with a running Linux container engine, Docker Compose v2 with `up --wait`, and Docker Buildx. Initial builds need access to container registries, Ubuntu package repositories, and Python tooling and package downloads. The development image supplies Ubuntu 26.04, Python 3.14, and uv. The repository uses Psycopg, PyYAML, pytest, Ruff, and Pyright. Host Python and uv are optional for the Docker workflow. Host runs of the archive validation tests also require Bash, tar, jq, and sha256sum.
 
 ```bash
 git clone https://github.com/BURC-Operations-Support/telemetry-hub.git
