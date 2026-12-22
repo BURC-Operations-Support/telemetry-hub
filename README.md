@@ -8,7 +8,7 @@ Telemetry Hub is the Boston University Robotics Club (BURC) project for collecti
 
 ## Get started
 
-Install Git, Make, Docker with a running Linux container engine, Docker Compose v2 with `up --wait`, and Docker Buildx. Initial builds need access to container registries, Ubuntu package repositories, and Python tooling and package downloads. The development image supplies Ubuntu 26.04, Python 3.14, and uv. The repository uses Psycopg, PyYAML, pytest, Ruff, and Pyright. Host Python and uv are optional for the Docker workflow.
+Install Git, Make, Docker with a running Linux container engine, Docker Compose v2 with `up --wait`, and Docker Buildx. Initial builds need access to container registries, Ubuntu package repositories, and Python tooling and package downloads. The development image supplies Ubuntu 26.04, Python 3.14, and uv. The repository uses Psycopg, PyYAML, pytest, Ruff, and Pyright. Host Python and uv are optional for the Docker workflow. Host runs of the archive validation tests also require Bash, tar, jq, and sha256sum.
 
 ```bash
 git clone https://github.com/BURC-Operations-Support/telemetry-hub.git
@@ -121,9 +121,9 @@ For a specific commit, substitute its full SHA in `docker pull ghcr.io/burc-oper
 | `Dockerfile`, `compose.yaml`, `Makefile` | Image stages, development services, and contributor commands |
 | `.github/workflows/ci.yaml` | Quality gates, runtime validation, and GHCR publication |
 
-The [blob storage work package](docs/work-packages/blob-storage.md) defines the design assignment and its Phase 4A dependencies. The workspace is `src/telemetryhub/infrastructure/blob_storage/`. V1 blob contents are logically immutable. Backend, object references, and runtime interfaces are pending design. See the [engineering and testing guide](docs/architecture.md#engineering-and-testing) for TDD and review expectations.
+The [blob storage work package](docs/work-packages/blob-storage.md) defines the design assignment and its architect-led logical design dependencies. The workspace is `src/telemetryhub/infrastructure/blob_storage/`. V1 blob contents are logically immutable. Backend, object references, and runtime interfaces are pending design. See the [engineering and testing guide](docs/architecture.md#engineering-and-testing) for TDD and review expectations.
 
-The [distributed infrastructure work package](docs/work-packages/distributed-infrastructure.md) covers physical inventory, topology, deployment, and operations in coordination with the PostgreSQL and blob storage contributors. Phase 4A owns logical telemetry and audit semantics. [Infrastructure workspace](docs/infrastructure/README.md)
+The [distributed infrastructure work package](docs/work-packages/distributed-infrastructure.md) covers physical inventory, topology, deployment, and operations in coordination with the PostgreSQL and blob storage contributors. The lead architect owns logical telemetry and audit semantics. [Infrastructure workspace](docs/infrastructure/README.md)
 
 Apply the [BURC Software Engineering Standards](docs/engineering-standards.md), including the review questions and definition of done.
 

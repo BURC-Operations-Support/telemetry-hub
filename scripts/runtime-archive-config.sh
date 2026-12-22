@@ -12,5 +12,8 @@ entry=$(tar -xOf "$archive" manifest.json |
 # Docker stores its config under the digest in both supported archive layouts.
 hash=$(tar -xOf "$archive" "$entry" | sha256sum)
 hash=${hash%% *}
-[[ "$entry" == "blobs/sha256/$hash" || "$entry" == "$hash.json" ]]
+if [[ "$entry" != "blobs/sha256/$hash" && "$entry" != "$hash.json" ]]; then
+    printf 'Runtime archive configuration digest does not match its member name.\n' >&2
+    exit 1
+fi
 printf 'sha256:%s\n' "$hash"
