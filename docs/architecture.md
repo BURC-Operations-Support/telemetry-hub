@@ -2,6 +2,8 @@
 
 Telemetry Hub has a process entry point, a composition root, and an application lifecycle boundary. The installed package runs its smoke check today. The service command validates deployment inputs and reports that the API and application services are unavailable.
 
+The historical phase-based roadmap is deprecated as an implementation sequence. Independent work packages proceed against approved requirements and explicit dependencies. The previously proposed Phase 4A logical domain model is not adopted.
+
 ## Logical components
 
 Solid arrows show implemented dependencies. Dashed arrows show intended dependencies once the corresponding contracts and implementations exist.
@@ -32,7 +34,7 @@ The CLI owns command dispatch and resolves the deployment environment, config, a
 
 Application composition assembles application dependencies and manages their lifetimes. Logical software architecture defines the behavior and contracts of those dependencies. Physical deployment determines where processes and data run or reside. Distributed administration operates and recovers the hosts, networks, storage, and services.
 
-The application can connect to services on separate hosts through runtime-configurable endpoints and explicit credentials. Physical devices, host preparation, and operational control stay outside application contracts. The topology and failure guarantees remain open. Phase 4A owns logical telemetry and audit semantics. [Distributed infrastructure work package](work-packages/distributed-infrastructure.md)
+The application can connect to services on separate hosts through runtime-configurable endpoints and explicit credentials. Physical devices, host preparation, and operational control stay outside application contracts. The topology and failure guarantees remain open. The lead architect owns logical telemetry and audit semantics. [Distributed infrastructure work package](work-packages/distributed-infrastructure.md)
 
 ## Lifecycle and ownership
 
@@ -71,9 +73,33 @@ Real service integration must define who handles both signals and how they reque
 
 The composition root currently raises `ServiceUnavailableError` before acquiring anything. The CLI reports validation and service failures on stderr. Its generic unexpected-failure message protects sensitive driver or server details and is temporary. Before production, provide redacted operational diagnostics that identify the failure phase and support correlation while keeping credential values and sensitive exception payloads out of output.
 
+## Operational logging and health
+
+Operational logging is an independent infrastructure work package. Application services, PostgreSQL clients, blob storage, API boundaries and distributed workers receive an application-facing logging dependency through explicit construction. Each subsystem owns its diagnostic event classifications. The lead architect owns the shared contract, semantic transaction boundaries and authoritative logical data definitions. Establish a single authoritative source of truth for each shared responsibility and define subsystem ownership before adding dependencies.
+
+The implemented [operational logging contract](work-packages/operational-logging.md) provides structured, secret-safe events and exception diagnostics through a synchronous JSON-lines sink or an independently injected sink. `Application` accepts an optional logger for existing lifecycle callers, and emits a startup event when supplied. The composition root remains responsible for future service graph assembly and resource acquisition. The current unavailable service behavior is preserved.
+
+```mermaid
+flowchart LR
+    App["Application (optional injected dependency)"] --> Port["OperationalLogger protocol"]
+    Future["Future services, PostgreSQL, blob, API, workers"] -.-> Port
+    Logger["StructuredLogger"] --> Port
+    Logger --> Sink["LogSink protocol"]
+    Stream["StreamSink"] --> Sink
+    Recorder["RecordingSink"] --> Sink
+    Stream --> Output["Borrowed text stream"]
+    Logger --> Fallback["Independent borrowed fallback stream"]
+    Composition["Future composition wiring"] -.-> Logger
+    Composition -.-> Stream
+```
+
+Keep operational diagnostics distinct from external robot telemetry and internal audit records. Infrastructure failures, including a failed PostgreSQL log destination, must remain independently diagnosable. Provide useful exception types, safe detail and stack locations without exposing credentials or payloads. The system requires watchdog and subsystem health-monitoring capabilities. Their contracts, checks, lifecycle, scheduling and deployment remain architect-led future work.
+
+Future persistent relational operational log storage is a requirement. The lead architect reserves the logical schema, guarantees, retention, ordering, failure semantics and integration design. No database log sink is implemented. See [ADR 0001](adr/0001-operational-logging.md).
+
 ## Internal auditability
 
-Telemetry Hub requires a structured, queryable internal audit trail to reconstruct its own activity, operational decisions, failures, recovery actions, and state evolution across machines. Operational software logs support troubleshooting. Internal audit records support reconstruction and accountability. Robot telemetry represents the behavior of external robots. Each concern has its own logical contract even if physical infrastructure is shared. Auditability does not require event sourcing.
+Telemetry Hub requires a structured, queryable internal audit trail to reconstruct its own activity, operational decisions, failures, recovery actions, and state evolution across machines. Operational software logs support troubleshooting. Internal audit records support reconstruction and accountability. Robot telemetry represents the behavior of external robots. Each concern has its own logical contract even if physical infrastructure is shared. Auditability does not require event sourcing. Reliable logical transaction and provenance records must support historical reconstruction of operations, inputs, decisions, state transitions and recovery outcomes. Their semantics are distinct from database-engine recovery logs such as PostgreSQL WAL. The lead architect will define the logical contracts, required guarantees and authoritative sources before persistence is implemented.
 
 ```mermaid
 flowchart LR
@@ -99,6 +125,7 @@ Candidate record fields include event classification, component and execution-no
 | --- | --- | --- |
 | Process entry, settings, composition, and lifecycle | Architect owns `cli.py`, `__main__.py`, `config.py`, `secrets.py`, `environment.py`, `bootstrap.py`, and `application.py`. | Wire a real service graph after the required dependencies and contracts exist. |
 | Logical data model and use cases | Architect approves domain models, service operations, and shared contracts. | Add modules when the first use case and its logical data model are agreed. |
+| Operational logging | Architect owns the contract in `operational_logging.py` and foundation in `infrastructure/operational_logging.py`. | Wire explicitly into future approved consumers and design relational persistence separately. |
 | Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
 | PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |

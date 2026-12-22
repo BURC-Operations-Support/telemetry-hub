@@ -33,7 +33,7 @@ You own the investigation and technology recommendation. Compare suitable option
 | --- | --- |
 | PostgreSQL | The database contributor owns PostgreSQL client infrastructure and internal database implementation. Agree on server placement, access, resource needs, administration, backups, restores, and any replication proposal together. [PostgreSQL work package](postgresql.md) |
 | Blob storage | The storage contributor owns backend design and approved object persistence and integrity semantics. Coordinate physical capacity, devices, network dependencies, storage-node administration, and any replication or relocation proposal. [Blob storage work package](blob-storage.md) |
-| Application and Phase 4A | The lead architect owns logical data, workload semantics, application contracts, and internal audit requirements. Flag missing input and propose measurable alternatives. Bring required configuration changes or cross-subsystem guarantees for approval. [Application architecture](../architecture.md) |
+| Application and logical design | The lead architect owns logical data, workload semantics, application contracts, and internal audit requirements. Flag missing input and propose measurable alternatives. Bring required configuration changes or cross-subsystem guarantees for approval. [Application architecture](../architecture.md) |
 
 When requirements conflict, record the affected services, evidence, constraints, and options in a short note. Review it with the affected owners. Resolve local trade-offs within established contracts and send consequential choices or proposed contract changes through the [ADR process](../architecture.md#todos-and-architecture-decisions) before implementation.
 
@@ -50,7 +50,7 @@ Use the [hardware and resource inventory template](../infrastructure/inventory.m
 | Blob writes and concurrent retrieval | Measure representative object sizes, streaming memory use, concurrent reads, access patterns, and growth using synthetic workloads. |
 | Auxiliary processing and operational tools | Identify where CPU, memory, disk, and networking limit processing. Measure monitoring and administration overhead separately where practical. |
 
-Keep measurements separate from requirements. Phase 4A must inform data shapes, semantics, retention, and related demand estimates. Where rates, volume, latency, or throughput targets are unknown, state the assumptions and propose measurement scenarios with a method, dataset, concurrency, and observation period. Label such numbers as experimental results or provisional estimates.
+Keep measurements separate from requirements. Approved logical requirements must inform data shapes, semantics, retention, and related demand estimates. Where rates, volume, latency, or throughput targets are unknown, state the assumptions and propose measurement scenarios with a method, dataset, concurrency, and observation period. Label such numbers as experimental results or provisional estimates.
 
 ### Design questions
 
@@ -77,7 +77,7 @@ State redundancy, backup, durability, availability, and recoverability guarantee
 
 | Milestone | Deliverables and acceptance |
 | --- | --- |
-| **1. Infrastructure investigation** | Produce a verified inventory, initial workload characterization, constraints, and preliminary failure-domain analysis. Identify missing hardware, Phase 4A inputs, access and environmental limits, and how to resolve them. Reviewers can distinguish evidence from assumptions and identify which constraints shape the proposal. |
+| **1. Infrastructure investigation** | Produce a verified inventory, initial workload characterization, constraints, and preliminary failure-domain analysis. Identify missing hardware, logical design inputs, access and environmental limits, and how to resolve them. Reviewers can distinguish evidence from assumptions and identify which constraints shape the proposal. |
 | **2. Architecture proposal** | Deliver topology and placement, network, delivery and orchestration options, security and observability, recovery, and a phased implementation plan. Record alternatives, evidence, and consequential decisions in ADRs. Acceptance requires justified requirements, fit to available resources, compatibility with subsystem boundaries, and the BURC Simplicity, Rigor, and Reliability tests. |
 | **3. Minimal reproducible infrastructure** | After approval, prepare the minimum hosts and services needed for the first integrated deployment. Document preparation, artifact selection, endpoints, health checks, and secure access. Another authorized maintainer can reproduce the deployment using the documented procedure. |
 | **4. Operational reliability** | Implement approved monitoring, backup, and recovery. Demonstrate detection and restoration for important failures in isolated or explicitly authorized environments. Record observed recovery time and data-loss bounds against approved guarantees and document gaps. |

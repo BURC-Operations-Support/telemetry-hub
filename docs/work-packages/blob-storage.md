@@ -2,7 +2,7 @@
 
 Telemetry Hub is BURC's on-premises platform for robotics telemetry, computing, and storage. It will store binary observations and derived outputs, including objects large enough to need streaming. Storage and application processes may run on separate, heterogeneous hosts. Your assignment is to design and implement reliable binary persistence and retrieval behind an approved logical storage boundary.
 
-The workspace is `src/telemetryhub/infrastructure/blob_storage/`. It currently contains only an import-safe package and a milestone TODO map. Start with design investigation and isolated experiments. Phase 4A will establish the logical telemetry and audit data architecture, including object references and cross-subsystem consistency. You can investigate backend capabilities, failure modes, and trade-offs while that work proceeds.
+The workspace is `src/telemetryhub/infrastructure/blob_storage/`. It currently contains only an import-safe package and a milestone TODO map. Start with design investigation and isolated experiments. The lead architect will establish the logical telemetry and audit data architecture, including object references and cross-subsystem consistency. You can investigate backend capabilities, failure modes, and trade-offs while that work proceeds.
 
 ## Ownership and boundaries
 
@@ -12,12 +12,12 @@ The lead architect owns the composition root, configuration and secrets standard
 
 | Layer | Responsibility |
 | --- | --- |
-| Domain telemetry models | Define application meaning, logical relationships, and association with an object reference. Phase 4A owns this design. |
+| Domain telemetry models | Define application meaning, logical relationships, and association with an object reference. The lead architect owns this design. |
 | Serialization and compression | Convert domain data to and from binary payloads independently of storage. |
 | Logical blob persistence | Persist and retrieve binaries through an approved object boundary. Preserve V1 logical immutability. |
 | Physical storage | Manage placement, backend metadata, devices, services, and recovery mechanisms behind the logical boundary. |
 
-The proposed metadata split gives PostgreSQL authoritative domain metadata and relationships, and blob storage physical placement and backend-management metadata. Phase 4A must approve logical reference ownership, publication ordering, and failure recovery across the database and blob store.
+The proposed metadata split gives PostgreSQL authoritative domain metadata and relationships, and blob storage physical placement and backend-management metadata. The lead architect must approve logical reference ownership, publication ordering, and failure recovery across the database and blob store.
 
 ## Approved constraints and proposed design guardrails
 
@@ -31,7 +31,7 @@ Investigate a logical object boundary that hides backend paths and placement. Ke
 
 | Milestone | Work and observable acceptance |
 | --- | --- |
-| **1. Storage architecture investigation** | Propose a backend and logical interface in a concise ADR. Compare alternatives for object identity, integrity, visibility, durability, acknowledgments, concurrency, streaming, lifecycle, failure recovery, and distributed deployment. Include workload assumptions and isolated experiments where useful. Identify Phase 4A dependencies and obtain approval for shared decisions. |
+| **1. Storage architecture investigation** | Propose a backend and logical interface in a concise ADR. Compare alternatives for object identity, integrity, visibility, durability, acknowledgments, concurrency, streaming, lifecycle, failure recovery, and distributed deployment. Include workload assumptions and isolated experiments where useful. Identify logical design dependencies and obtain approval for shared decisions. |
 | **2. Initial persistence** | Implement the approved read and write contract against the selected initial backend. Demonstrate binary round trips, immutable contents across duplicate or conflicting writes, and the approved missing-object result. |
 | **3. Reliability and concurrency** | Implement approved integrity, streaming, concurrency, and cleanup behavior. Demonstrate that readers never see partial objects, interrupted writes have the documented outcome, simultaneous operations preserve immutability, and peak memory remains within the agreed limit. |
 | **4. Integration and characterization** | Build a reproducible, isolated backend test environment. Run the relevant acceptance suite against the real backend and report throughput, latency, peak memory, test conditions, and observed failure and recovery behavior. Backend integration results become mandatory when production storage functionality is introduced. |

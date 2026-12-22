@@ -1,6 +1,6 @@
 # PostgreSQL client infrastructure work package
 
-Telemetry Hub is BURC's on-premises robotics telemetry, computing, and storage platform. The application and PostgreSQL server may run on separate hosts. PostgreSQL will support future telemetry persistence and structured internal audit workloads. This assignment covers the client infrastructure those implementations will use. Phase 4A defines the logical telemetry and audit data models separately.
+Telemetry Hub is BURC's on-premises robotics telemetry, computing, and storage platform. The application and PostgreSQL server may run on separate hosts. PostgreSQL will support future telemetry persistence and structured internal audit workloads. This assignment covers the client infrastructure those implementations will use. The lead architect defines the logical telemetry and audit data models separately.
 
 ## Ownership and boundaries
 
@@ -11,7 +11,7 @@ The lead architect owns the logical telemetry and audit models, application-faci
 | Layer | Responsibility |
 | --- | --- |
 | Application services | Apply use-case rules and coordinate approved semantic units of work. |
-| Domain-specific persistence contracts | Describe the operations services need. The architect will define them after Phase 4A. |
+| Domain-specific persistence contracts | Describe the operations services need. The architect will define them when the relevant logical requirements are approved. |
 | Concrete domain persistence | Implement those operations using parameterized SQL internally. This work follows the shared contracts. |
 | PostgreSQL client infrastructure | Own connection, lifecycle, execution, and transaction mechanics. This is the initial assignment. |
 | PostgreSQL server infrastructure | Own server operations, storage, deployment, and administration. These are separately scoped responsibilities. |
