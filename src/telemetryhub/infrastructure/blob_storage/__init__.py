@@ -1,21 +1,16 @@
-"""Workspace for binary blob storage infrastructure.
+"""Contributor workspace for concrete blob storage infrastructure.
 
-See docs/work-packages/blob-storage.md for approved constraints, design
-authority, and acceptance criteria. This package has no runtime wiring.
+Implement telemetryhub.blob_storage.BlobStorageService behind this boundary.
+The contributor selects backend technology, physical layout and internal
+strategies within the accepted public contract. See docs/work-packages/blob-storage.md,
+the companion contributor guide and docs/adr/0002-blob-storage-group-a.md
+for the contract, qualification workflow and rationale.
 """
 
-# TODO(Blob storage M1): Propose a backend, logical object identity, integrity
-# checks, and persistence acknowledgment guarantees in an ADR. Coordinate
-# application-facing references, metadata, and deletion policy with Phase 4A.
+# TODO(Blob storage Group A): Investigate and implement a concrete backend
+# behind the approved application-facing contract. Replace the test-only
+# composition in tests/blob_storage/backend.py and qualify the shared suite.
 #
-# TODO(Blob storage M2): Implement binary persistence and retrieval through
-# the approved interface. Verify round trips, immutable contents, and explicit
-# handling of missing objects and conflicting writes.
-#
-# TODO(Blob storage M3–M4): Propose lifecycle, streaming, concurrency, and
-# recovery mechanics. Demonstrate bounded-memory transfer, atomic visibility,
-# interruption cleanup, and explicit outcomes in isolated tests.
-#
-# TODO(Blob storage M5): Document resource ownership, physical placement,
-# capacity limits, and secret-safe diagnostics. Plan future audit injection
-# with the architect. Propose replication and tiering as separate work.
+# TODO(Blob storage Groups B–F): Qualify persistence and durability,
+# concurrency and atomicity, fault handling, authentication/authorization
+# integration, and performance under separate architect-approved requirements.

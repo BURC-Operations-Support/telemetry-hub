@@ -1,88 +1,87 @@
 # Blob storage infrastructure work package
 
-Telemetry Hub is BURC's on-premises platform for robotics telemetry, computing, and storage. It will store binary observations and derived outputs, including objects large enough to need streaming. Storage and application processes may run on separate, heterogeneous hosts. Your assignment is to design and implement reliable binary persistence and retrieval behind an approved logical storage boundary.
+Telemetry Hub stores opaque binary observations and derived outputs. Application consumers use an architect-owned logical contract. Storage may run on separate hosts. Group A defines the executable functional specification for an independently implemented subsystem. [ADR 0002](../adr/0002-blob-storage-group-a.md) records the architectural rationale, alternatives and trade-offs.
 
-The workspace is `src/telemetryhub/infrastructure/blob_storage/`. It currently contains only an import-safe package and a milestone TODO map. Start with design investigation and isolated experiments. The lead architect will establish the logical telemetry and audit data architecture, including object references and cross-subsystem consistency. You can investigate backend capabilities, failure modes, and trade-offs while that work proceeds.
+## Ownership
 
-## Ownership and boundaries
-
-Own the storage subsystem's internal design, implementation, and isolated tests. Investigate backend and deployment alternatives, object identity and duplicate-write semantics, concurrency, streaming, and guarantees. Propose a coherent design through the [architecture ADR process](../architecture.md#todos-and-architecture-decisions).
-
-The lead architect owns the composition root, configuration and secrets standards, logical telemetry and audit architecture, application-facing contracts, and cross-subsystem consistency. Coordinate changes that cross those boundaries before treating them as shared contracts.
-
-| Layer | Responsibility |
+| Authority | Responsibility |
 | --- | --- |
-| Domain telemetry models | Define application meaning, logical relationships, and association with an object reference. The lead architect owns this design. |
-| Serialization and compression | Convert domain data to and from binary payloads independently of storage. |
-| Logical blob persistence | Persist and retrieve binaries through an approved object boundary. Preserve V1 logical immutability. |
-| Physical storage | Manage placement, backend metadata, devices, services, and recovery mechanisms behind the logical boundary. |
+| Accepted architectural constraints | Service-assigned logical UUIDs, idempotent logical uploads, original immutable binary content, stream-oriented transfer, explicit dependency injection and independent operational diagnostics. These invariants must be preserved. |
+| Lead architect | Own the [application-facing contract](../../src/telemetryhub/blob_storage.py), shared acceptance tests, logical data architecture and cross-subsystem consistency. Changes to public signatures, metadata, failure semantics, diagnostic classifications, accepted invariants or acceptance assertions require architect approval. |
+| Storage contributor | Investigate and select backend technology, internal data structures and physical layout within the approved contract. Choose transfer strategy, UUID version, implementation-specific reliability mechanisms, and optional physical deduplication. Own the [implementation workspace](../../src/telemetryhub/infrastructure/blob_storage/), concrete test composition, implementation-specific tests, reliability/performance characterization and coordination with authorized physical infrastructure investigation. |
+| Composition root | Acquire and release shared resources, supply approved settings and credentials, and inject dependencies explicitly. The storage implementation owns its internal lifecycle mechanics. |
 
-The proposed metadata split gives PostgreSQL authoritative domain metadata and relationships, and blob storage physical placement and backend-management metadata. The lead architect must approve logical reference ownership, publication ordering, and failure recovery across the database and blob store.
+Propose changes affecting shared guarantees, significant infrastructure selections or cross-subsystem integration through the [architecture ADR process](../architecture.md#todos-and-architecture-decisions). The [independent future qualification groups](#independent-future-qualification-groups) identify requirements that still need architect-led design. Contributors have implementation flexibility within the accepted contract.
 
-## Approved constraints and proposed design guardrails
+## Group A contract
 
-**Approved V1 invariant:** The contents of an existing logical object are immutable. Conflicting writes must preserve its original contents, and transformed data uses a distinct object. Approved deletion, physical relocation, replication, tier migration, and backend maintenance may change placement or availability while preserving the contents of any surviving logical object. Content addressing is an option. The ADR must propose identity, conflicting and duplicate writes, deduplication if useful, and deletion semantics.
+The application-facing [`BlobStorageService` Protocol](../../src/telemetryhub/blob_storage.py) has synchronous operations.
 
-Keep resources and settings explicit. Bootstrap will own the resources it acquires and release them deterministically. The storage subsystem owns its internal lifecycle mechanics. Keep import and unstarted construction free of infrastructure I/O. Resolve environment, settings, and credentials at the process boundary. Avoid assumptions about hosts, filesystem layouts, shared devices, or network topology.
-
-Investigate a logical object boundary that hides backend paths and placement. Keep the payload binary and format-agnostic. Compare conventional filesystems, mature open-source object stores, and distributed options as justified by the workload. Explain operational cost and any backend-specific behavior that could affect callers. A design should address atomic visibility, integrity, missing objects, concurrent access, incomplete writes, durability and acknowledgment, infrastructure outages, and recovery. Define bounded-memory transfer without presupposing a sync or async interface. Never acknowledge incomplete, corrupted, or uncertain persistence as confirmed success.
-
-## Milestones and acceptance
-
-| Milestone | Work and observable acceptance |
+| Operation | Successful result |
 | --- | --- |
-| **1. Storage architecture investigation** | Propose a backend and logical interface in a concise ADR. Compare alternatives for object identity, integrity, visibility, durability, acknowledgments, concurrency, streaming, lifecycle, failure recovery, and distributed deployment. Include workload assumptions and isolated experiments where useful. Identify logical design dependencies and obtain approval for shared decisions. |
-| **2. Initial persistence** | Implement the approved read and write contract against the selected initial backend. Demonstrate binary round trips, immutable contents across duplicate or conflicting writes, and the approved missing-object result. |
-| **3. Reliability and concurrency** | Implement approved integrity, streaming, concurrency, and cleanup behavior. Demonstrate that readers never see partial objects, interrupted writes have the documented outcome, simultaneous operations preserve immutability, and peak memory remains within the agreed limit. |
-| **4. Integration and characterization** | Build a reproducible, isolated backend test environment. Run the relevant acceptance suite against the real backend and report throughput, latency, peak memory, test conditions, and observed failure and recovery behavior. Backend integration results become mandatory when production storage functionality is introduced. |
-| **5. Integration and operations guidance** | Document public usage, guarantees and their limits, dependency injection, acquisition and shutdown, diagnostics, and operational requirements. Demonstrate the approved interface independently of the full application. Coordinate bootstrap wiring with the architect. |
+| `store(source: BinaryInput, *, idempotency_key: str) -> BlobMetadata` | Read original bytes through EOF and return the authoritative logical identity and content facts. |
+| `retrieve(blob_id: UUID, destination: BinaryOutput) -> None` | Write every original byte to the supplied stream starting at its current position. |
+| `inspect(blob_id: UUID) -> BlobMetadata` | Return the same content facts without returning binary contents. |
 
-### Design questions
+### Logical identity and immutability
 
-- Which initial backend meets expected object sizes, ingest rates, and operational capacity? What workload assumptions would change the recommendation?
-- How are identity and conflicts decided, including retries after ambiguous acknowledgments? What does an acknowledged write guarantee about visibility, durability, and integrity?
-- How do readers and writers behave concurrently? Where are temporary data and checksums owned, and how are resources reclaimed after interruption or failure?
-- What measurements demonstrate bounded-memory transfer, useful concurrency, and acceptable latency? How will results change over separate hosts?
-- What failure modes need explicit detection or recovery? Which can be handled locally and which require coordination with the application and PostgreSQL?
+- The storage service alone assigns a UUID to each distinct logical upload request. The UUID is the logical reference to the stored object and remains independent of its backend path, physical location or representation. UUID version is an implementation choice. See [identity rationale](../adr/0002-blob-storage-group-a.md#logical-identity-and-idempotency) for the intended use in future PostgreSQL-backed metadata.
+- Distinct request keys create distinct logical UUIDs, including when original bytes are identical. Physical deduplication may be used internally if it preserves these logical identities. It is optional.
+- Contents of a successfully stored object are immutable. Unknown UUIDs in retrieve and inspect raise `BlobNotFoundError`. Independently configured namespaces isolate objects and request mappings.
+- Format-agnostic binary content, including empty objects, is valid. There is no image processing, encoding, transcoding or compression requirement. The tested sizes are representative cases without establishing a production limit.
 
-### Candidate contract tests
+### Idempotency
 
-These cases guide the ADR and subsequent red-green-refactor work. Executable tests follow approval of the interface and any backend-specific fixtures.
+The caller supplies an opaque nonempty string idempotency key identifying one logical upload request within the configured storage namespace. Its interpretation is exact string equality. The caller retains the key to identify retries of the same request and uses a different key for a distinct upload. The blob UUID is assigned by the service and provided in the receipt.
 
-| Capability | Candidate check and decision to settle |
+Within the same namespace, identical replay of a previously successful key and content returns the original UUID and equal metadata. Conflicting replay raises `BlobConflictError` and preserves the previous object and metadata.
+
+**Example — lost acknowledgment.** A caller begins an upload using the key `observation-upload-17` and a binary source. The service stores the bytes and assigns UUID `8f5a1d61-8cb3-4d74-9c16-50fe2048c571`, but the caller loses the acknowledgment carrying that receipt. The caller supplies a stream containing the same original bytes and retries with `observation-upload-17`. Because the first store succeeded and its request mapping remains available, the service returns that same UUID and metadata. It therefore creates no duplicate logical object. Reusing the key with changed content raises a conflict. Using a new key would identify a new upload and produce a new UUID.
+
+Group A verifies this replay behavior within the configured operating namespace. Key validation limits, retention, lifetime across restarts, namespace configuration, concurrent replay and recovery of uncertain outcomes remain future decisions subject to Groups B–D.
+
+### Storage metadata
+
+Both receipt and inspection use the immutable `BlobMetadata` value.
+
+| Field | Meaning |
 | --- | --- |
-| Binary round trip | Write synthetic arbitrary bytes and retrieve exactly those bytes. Settle input and output stream ownership. |
-| Immutability and conflicting writes | A different payload leaves the original object's bytes intact. Exercise duplicate writes and competing writers using the approved identity and conflict policy. Derived data uses a distinct reference. |
-| Missing objects | Read an absent object and verify the approved error or result. |
-| Integrity and interrupted writes | Introduce controlled corruption and interrupt a write. Verify that corrupted or incomplete data is never represented as confirmed success, readers see no partial object, and recovery follows the approved policy. |
-| Cleanup | Check release of owned resources and temporary data after success, cancellation, and injected failure. |
-| Concurrent operations | Exercise concurrent readers and writers. Verify the approved race outcomes and visibility guarantees. |
-| Large-object transfer | Use a synthetic streamed payload larger than the agreed memory budget and measure peak memory for reads and writes. |
-| Secret-safe diagnostics | Trigger failures with synthetic sensitive input. Confirm diagnostics identify the failure without exposing credentials or payloads. |
-| Infrastructure unavailable | Inject an outage, including ambiguous persistence acknowledgment where feasible. Verify bounded behavior, explicit reporting, and the approved recovery outcome. |
+| `blob_id: UUID` | Service-generated logical object identity, used for future retrieval and inspection. |
+| `size_bytes: int` | Original nonnegative byte length, before any internal representation changes. |
+| `sha256: str` | 64 lowercase hexadecimal digits of SHA-256 of the original byte sequence, independently calculable for integrity verification and content comparison. |
 
-### Internal auditability
+These facts belong to storage because it handles the original content. Original size can differ from physical storage consumption. The digest is a content fact and the UUID remains the logical identifier. Domain metadata, relationships and relational schema are architect-led separate designs. See [metadata and immutability rationale](../adr/0002-blob-storage-group-a.md#original-content-facts-immutability-and-physical-deduplication).
 
-Consider future audit events for creation, deletion, integrity failures, interrupted writes, replication, relocation, capacity conditions, recovery, and persistence acknowledgments. Preserve correlation with application operations. Keep diagnostics and fallback reporting available when storage or the network is unavailable, without recursive attempts to use a failing recorder or exposure of secrets and payloads. Audit dependencies will be injected after the architect approves the contract and event model. [Internal audit architecture](../architecture.md#internal-auditability)
+### Streams and outcomes
 
-### Non-goals and subsequent work
+`BinaryInput` exposes blocking `read(size: int = -1) -> bytes`. Read from the current position through EOF (an empty bytes result). A positive short read is data and does not indicate EOF. No seeking, telling, known length, filesystem handle or rewinding is required. The stream position after an unsuccessful store is unspecified. On successful store, including identical replay, the remaining input has been consumed.
 
-The initial assignment excludes telemetry and audit schema design, serialization and compression, API and database implementation, production audit persistence, cluster orchestration, and unapproved shared contract changes. Distributed replication, tiering, automated failover, capacity management, production deployment, and advanced recovery are subsequent work subject to approval. The initial design should state capacity and failure limits even when automated management is deferred.
+`BinaryOutput` exposes blocking `write(data: bytes) -> int`. The result is the number of bytes accepted from the offered prefix. Retrieve begins at the caller's current position without seeking or truncating. On success the complete original bytes have been written in order, existing destination bytes outside the overwritten region are preserved, and the position has advanced by the original content length for streams with a position. If a write accepts fewer bytes than offered, account for the remaining bytes before reporting success. A destination need only supply the approved write capability.
 
-## Developer workflow
+Caller-owned streams stay open on success and failure. Callers manage destination flushing, closure and any required external durability. Retrieval failure may leave a partial destination modification. No rollback or atomic destination-stream modification guarantee is approved. See [streaming and lifecycle rationale](../adr/0002-blob-storage-group-a.md#streaming-and-lifecycle).
 
-From the repository root, use the existing commands.
+An acknowledged store must be retrievable and inspectable within the configured service's operating namespace. Operations report failure rather than successful incomplete content. Missing and conflicting requests have the explicit error classes above. Other I/O, corruption, recovery, retry after ambiguous outcomes, visibility under concurrency and restart/durability guarantees remain subject to Groups B–D. The contract is synchronous and portable. A concrete backend may use internal asynchronous mechanisms while preserving the interface. Streaming enables incremental transfer, while bounded memory consumption and other resource limits require Group F measurement and qualification.
 
-```bash
-make help
-uv sync --locked
-uv run --locked pytest
-make check
-make ci
-```
+### Operational diagnostics
 
-The uv commands use host Python 3.14 and require no running storage or database service. The Make quality gates use the existing Compose development environment. There is no blob backend or blob-specific Make target in the scaffold. The import-safety test runs with ordinary tests. [Development prerequisites](../../README.md#get-started)
+Concrete implementations receive an explicit injected `OperationalLogger` from the accepted [operational logging contract](operational-logging.md). When successfully creating an empty object, emit a WARNING with event `blob_storage.empty_object`, component `blob_storage`, a human-readable nonempty message and context containing `blob_id` (canonical UUID string) and `size_bytes` (integer zero). An identical empty replay may also emit this warning. Ordinary delivery outcomes including FAILED must leave successful storage, receipt and retrieval intact. Use safe diagnostic classifications and context. Avoid raw payloads and idempotency keys in logs. Further safe failure diagnostics and audit/provenance requirements will be qualified in later work. See [dependency inversion and diagnostic rationale](../adr/0002-blob-storage-group-a.md#dependency-inversion-and-diagnostics).
 
-Use pytest's `tmp_path` for temporary assets and inject explicit doubles when a test needs another component. Follow the [testing convention](../architecture.md#engineering-and-testing) for pending approved contract tests. Run an expected failure as an ordinary test with `uv run --locked pytest --runxfail PATH`. No blob behavior test is marked expected failure today because its callable interface is still open.
+## Group A qualification
 
-After backend approval, establish a separate integration command using the isolation principles in the [PostgreSQL work package](postgresql.md#developer-workflow). Use synthetic data, isolated endpoints or directories, readiness checks where applicable, and teardown confined to resources the test owns. Keep developer and production objects outside test scope.
+The lead architect supplies the executable tests under [tests/blob_storage/](../../tests/blob_storage/). A01–A24 qualify sequential functional behavior, stream ownership and transfer, identity, idempotency and the empty-object diagnostic. ARCH01–ARCH05 qualify dependency boundaries, import safety, configured namespace isolation and explicit logger injection. The source contains the application-facing contract and an import-safe infrastructure workspace. A test-only unfinished fixture raises a specific pending-capability exception. Pending tests use strict expected-failure markers. Architecture checks that need only available code are ordinary tests.
+
+See the [contributor guide](blob-storage-contributor.md) for the isolated fixture, acceptance workflow and qualification procedure.
+
+## Independent future qualification groups
+
+| Group | Scope reserved for separate requirements and qualification |
+| --- | --- |
+| B — Persistence and durability | Restart/reopen behavior, persistence acknowledgment, integrity and recovery guarantees, catalog mechanics internal to the backend. |
+| C — Concurrency and atomicity | Concurrent readers/writers, logical identity races, visibility and atomic publication within storage. |
+| D — Fault handling | Interrupted transfers, outages, uncertain outcomes, corruption and cleanup/recovery policies. |
+| E — Authentication and authorization integration | Approved credential boundaries, access control and integration with future authentication mechanisms. |
+| F — Performance characterization | Measured workload sizes, rates, bounded memory, throughput, latency, capacity and limits on representative infrastructure. |
+
+Group A is a functional specification only. Later groups establish their own guarantees and acceptance tests. Backend technology and internal physical layout are implementation choices within the contract. Deletion/retention, distributed topology, cross-store publication and relational metadata remain architect-led decisions where they affect shared contracts. Generic blob storage has no dependency on the PostgreSQL client. No production backend, catalog, database schema, authentication, API, or deployment functionality is delivered in the specification.
+
+Internal auditability, logical transaction/provenance reconstruction, watchdogs and subsystem health monitoring remain separate architectural requirements. See [application architecture](../architecture.md#internal-auditability).

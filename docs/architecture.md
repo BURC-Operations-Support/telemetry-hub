@@ -21,6 +21,9 @@ flowchart TD
     API -. "implements" .-> Boundary
     API -. "calls" .-> Services["Application services"]
     Services -. "use" .-> Ports["Domain-specific persistence contracts"]
+    Services -. "use" .-> BlobPort["BlobStorageService protocol"]
+    BlobInfra["Future concrete blob storage"] -. "implements" .-> BlobPort
+    Bootstrap -. "construct and inject" .-> BlobInfra
     Persistence["Concrete domain persistence"] -. "implements" .-> Ports
     Persistence -. "uses" .-> Client["PostgreSQL client infrastructure"]
     Bootstrap -. "construct and inject" .-> Persistence
@@ -119,6 +122,12 @@ Candidate record fields include event classification, component and execution-no
 - **Concurrent and distributed production.** Define the ordering guarantees and causal links needed to reconstruct activity across machines. Timestamps help describe when events occurred. Causal reconstruction also needs explicit relationships or ordering guarantees.
 - **Data protection and operating costs.** Keep secrets and sensitive payloads out of audit records, including fallback diagnostics. Define access, retention, storage growth limits, and the acceptable recording cost for each event class.
 
+## Blob storage
+
+The architect-owned [Group A contract](work-packages/blob-storage.md#group-a-contract) defines a replaceable stream-oriented BlobStorageService. The storage service alone assigns stable logical UUIDs. Future PostgreSQL-backed domain metadata can refer to those UUIDs while storage independently controls physical placement and representation. The logical reference survives storage changes and retains its original-content meaning. The domain metadata schema, relationship semantics and cross-store publication and transaction policy remain architect-led design decisions.
+
+Consumers depend on the application-facing Protocol and retain ownership of the streams they supply. Concrete storage receives the accepted OperationalLogger through explicit injection, making its diagnostics independently testable and keeping delivery failure separate from storage outcomes. Generic blob storage has no dependency on the PostgreSQL client, so backend changes do not impose a new relational dependency on consumers. The [decision rationale](adr/0002-blob-storage-group-a.md#rationale-and-trade-offs) explains identity, idempotency, immutability, content facts, streaming and dependency boundaries. The lead architect owns the shared contract and acceptance assertions. The storage contributor owns the concrete implementation and fixture composition, with flexibility within the approved contract. See the [contributor guide](work-packages/blob-storage-contributor.md) for qualification. Group A covers sequential functional behavior while [Groups B–F](work-packages/blob-storage.md#independent-future-qualification-groups) reserve durability, concurrency, fault handling, authentication/authorization and performance.
+
 ## Ownership and implementation locations
 
 | Work area | Location and ownership | Work remaining |
@@ -129,13 +138,13 @@ Candidate record fields include event classification, component and execution-no
 | Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
 | PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
-| Blob storage | Storage contributor owns `infrastructure/blob_storage/` and its tests. The architect approves application-facing contracts, logical references, and cross-subsystem consistency. | Investigate backend and object semantics within V1 logical immutability. See the [blob storage work package](work-packages/blob-storage.md). |
+| Blob storage | Architect owns `blob_storage.py`, shared Group A acceptance tests, logical references and cross-subsystem consistency. Contributor owns `infrastructure/blob_storage/`, backend-specific tests and concrete test composition. | Investigate and implement an isolated concrete backend against the Group A contract, then qualify later independent groups. See the [blob storage work package](work-packages/blob-storage.md). |
 | Distributed infrastructure | Infrastructure contributor owns physical deployment design and operations guidance, with PostgreSQL and blob owners coordinating service deployment. | Verify equipment, propose topology and operational guarantees, and seek approval for changes to shared contracts. See the [distributed infrastructure work package](work-packages/distributed-infrastructure.md). |
 | Serialization and data processing | Contributors own concrete implementations once each work package names its contract and location. | Approve payload contracts, technology choices, and deployment requirements before creating packages. |
 
 Application services will use architect-approved domain persistence contracts. Concrete persistence implementations may call PostgreSQL client infrastructure and use explicit, parameterized Psycopg 3 SQL internally. Driver types and generic SQL execution stay behind the application-facing boundary. The lead architect defines semantic transaction boundaries. The client contributor proposes mechanics that support them. Server administration is a separate infrastructure responsibility.
 
-The existing application-facing Protocol is `ServiceBoundary` in `application.py`. Introduce future persistence, blob, or processing Protocols at their application consumer boundary when the first operation and its failure semantics are understood. Shared contracts and changes to their signatures, semantics, data types, or lifecycle rules require architect approval.
+Application-facing Protocols include `ServiceBoundary` in `application.py`, `OperationalLogger` in `operational_logging.py`, and `BlobStorageService` in `blob_storage.py`. Introduce future persistence or processing Protocols at their application consumer boundary when the first operation and its failure semantics are understood. Shared contracts and changes to their signatures, semantics, data types, or lifecycle rules require architect approval.
 
 Find the agreed contract and implementation path in the work package and this table. Contributors choose implementation details within the approved contract and propose changes that affect other components. Test the concrete subsystem with explicit inputs and dependencies. Use in-memory doubles for consumer tests, and use disposable infrastructure only in subsystem integration tests that need it. Composition tests can check dependency assembly and cleanup with test doubles. The full service graph is unnecessary for subsystem development.
 

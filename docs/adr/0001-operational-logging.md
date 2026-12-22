@@ -1,6 +1,6 @@
 # ADR 0001 — Foundational operational diagnostics
 
-Status: architect requirements accepted in the operational logging work package instruction. Implementation choices below are proposed for independent acceptance review.
+Status: architect requirements and foundational implementation accepted following independent acceptance review.
 
 ## Context
 
@@ -22,4 +22,4 @@ Synchronous writes may block. Delivery status describes the sink call and cannot
 
 ## Approval and deferred work
 
-The supplied architect instruction authorizes this independent foundational work package and requirements record. Independent acceptance of the specific implementation is pending. PostgreSQL-backed logging, database schema, audit and provenance persistence, watchdogs, API, blob storage and distributed infrastructure remain deferred. No phase-based implementation dependency is imposed.
+The supplied architect instruction authorizes this independent foundational work package and requirements record. The lead architect confirmed independent acceptance of the foundational implementation. PostgreSQL-backed logging, database schema, audit and provenance persistence, watchdogs, API, blob storage and distributed infrastructure remain deferred. No phase-based implementation dependency is imposed.
