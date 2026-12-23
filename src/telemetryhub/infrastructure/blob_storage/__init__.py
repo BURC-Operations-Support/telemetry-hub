@@ -15,6 +15,9 @@ for the contract, qualification workflow and rationale.
 # persistent request associations, and explicit provisioning and verified
 # reopening using the architect-owned tests and deployment procedures.
 #
-# TODO(Blob storage Groups C–F): Qualify concurrency and atomicity, fault
+# TODO(Blob storage Group C): Qualify linearizable concurrent operations and
+# atomic publication across threads, instances, processes and physical hosts.
+#
+# TODO(Blob storage Groups D–F): Qualify fault
 # handling, authentication/authorization integration, and performance under
 # separate architect-approved requirements.

@@ -1,6 +1,6 @@
 # ADR 0003 — Blob storage persistence, durability and recovery
 
-Status — D-B1–D-B8 are architect-approved requirements. Group B executable specification is submitted for acceptance; concrete backend and deployment qualification remain outstanding.
+Status — D-B1–D-B8 are architect-approved requirements. Group B executable specification has passed architectural review; concrete backend and deployment qualification remain outstanding.
 
 ## Context
 
@@ -24,4 +24,4 @@ The concrete storage engine, journal/transaction mechanism, physical layout, nam
 
 ## Consequences and qualification
 
-Group A's functional semantics and dependency direction are preserved. The explicit deferrals for durability, persistent request lifetime and logical namespace semantics are now resolved to the extent of D-B1–D-B8. Group C defines concurrent behavior; Group D will qualify interrupted in-flight operations and uncertain outcomes, corruption detection and repair where approved; Groups E and F address authorization and performance. Group B qualification requires the contributor's actual backend and applicable deployment evidence. A pending expected failure, successful harness check or unperformed deployment procedure supplies no durability evidence.
+Group A's functional semantics and dependency direction are preserved. The explicit deferrals for durability, persistent request lifetime and logical namespace semantics are now resolved to the extent of D-B1–D-B8. [ADR 0004](0004-blob-storage-group-c.md) defines Group C concurrent behavior; Group D will qualify interrupted in-flight operations and uncertain outcomes, corruption detection and repair where approved; Groups E and F address authorization and performance. Group B qualification requires the contributor's actual backend and applicable deployment evidence. A pending expected failure, successful harness check or unperformed deployment procedure supplies no durability evidence.

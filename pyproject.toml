@@ -25,8 +25,11 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -m 'not postgres_integration'"
-markers = ["postgres_integration: requires the disposable PostgreSQL Compose test project"]
+addopts = "-ra -m 'not postgres_integration and not blob_concurrency_extended'"
+markers = [
+    "postgres_integration: requires the disposable PostgreSQL Compose test project",
+    "blob_concurrency_extended: explicit extended Group C contention and history checks",
+]
 
 [tool.ruff]
 target-version = "py314"

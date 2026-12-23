@@ -2,6 +2,7 @@
 
 See docs/work-packages/blob-storage.md for Group A semantics and ownership
 and blob-storage-group-b.md for durability and recovery requirements.
+See blob-storage-group-c.md for concurrent linearizability and atomic publication.
 """
 
 from dataclasses import dataclass
@@ -60,6 +61,7 @@ class BlobStorageService(Protocol):
 
     Logical identity is independent of placement and content equality.
     Idempotency keys identify logical upload requests within a namespace.
+    Individual public operations are linearizable across concurrent callers.
     """
 
     def store(self, source: BinaryInput, *, idempotency_key: str) -> BlobMetadata:
@@ -73,7 +75,9 @@ class BlobStorageService(Protocol):
         caller-owned and open, and its position after failure is unspecified.
         Successful return acknowledges durability of the complete content,
         identity, metadata and request association under Group B. Loss of
-        an acknowledgement leaves the outcome uncertain.
+        an acknowledgement leaves the outcome uncertain. Under concurrent
+        access, acknowledgement includes complete logical publication so a
+        subsequent correctly configured caller observes the committed object.
         """
         ...
 
