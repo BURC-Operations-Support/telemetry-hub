@@ -134,3 +134,8 @@ All S cases execute against synthetic disposable processes. Exact test names are
 | D-C8 / surviving-descendant defect | S05, S07, Group C contained WorkerPool |
 
 The checks demonstrate test infrastructure behavior. Concrete backend concurrency, actual deployment transport, external cleanup, and independent-host qualification remain outstanding.
+
+
+## Group D reuse
+
+[Group D](work-packages/blob-storage-group-d.md) uses the same supervisor for every newly introduced backend lifecycle, including fault injection, recovery and disposal. D22 verifies that a recorded escaping behavioural assertion suppressed by a resource context is re-raised by the blob-specific scenario context and fails at the result boundary. The generic supervisor result protocol remains unchanged. Actual distributed fault and cleanup qualification follows the [Group D procedure](work-packages/blob-storage-group-d-qualification.md).

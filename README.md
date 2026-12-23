@@ -141,3 +141,8 @@ Work on a focused branch and keep changes within the agreed component boundary. 
 ### Integration test supervision
 
 Group C runs inside reusable [test process supervision](docs/verification-infrastructure.md) with independently enforced lifecycle deadlines and owned POSIX process-group cleanup. The guide provides self-test and Group C commands, watchdog configuration, diagnosis and contributor ownership responsibilities. [ADR 0005](docs/adr/0005-test-process-supervision.md) records the approved architecture. Concrete backend and independent-host qualification remain outstanding.
+
+
+### Blob storage fault handling
+
+[Group D](docs/work-packages/blob-storage-group-d.md) specifies interrupted writes, uncertain acknowledgement, stream faults, integrity verification, explicit failure classification and diagnostic behavior. Its routine and extended suites use the existing test supervisor and contributor-owned genuine fault adapter. [Distributed interruption qualification](docs/work-packages/blob-storage-group-d-qualification.md) remains outstanding with the concrete backend.
