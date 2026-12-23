@@ -5,7 +5,7 @@ qualify each concrete implementation through the same public contract.
 """
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from uuid import UUID
 
@@ -13,6 +13,14 @@ from telemetryhub.blob_storage import BinaryInput, BinaryOutput, BlobMetadata, B
 from telemetryhub.operational_logging import OperationalLogger
 
 from .pending import PendingBlobStorage
+from .persistence_contract import (
+    CrashBoundary,
+    PersistenceAdapter,
+    ProvisionedStorage,
+    StorageBinding,
+    StorageTarget,
+)
+from .persistence_pending import PendingPersistence
 
 
 class _UnimplementedStorage:
@@ -41,3 +49,45 @@ def create_backend(work_dir: Path, logger: OperationalLogger) -> Iterator[BlobSt
     on teardown. See docs/work-packages/blob-storage-contributor.md.
     """
     yield _UnimplementedStorage()
+
+
+# Group B composition uses the same concrete backend as Group A once supplied.
+# The locator is test configuration, not a mandated filesystem layout.
+
+
+class _UnimplementedPersistence:
+    """Collection-only adapter; no persistent storage behavior is simulated."""
+
+    @contextmanager
+    def resource(self, work_dir: Path) -> Iterator[str]:
+        yield str(work_dir)
+
+    def provision(
+        self, target: StorageTarget, logger: OperationalLogger
+    ) -> AbstractContextManager[ProvisionedStorage]:
+        raise PendingPersistence("Group B: explicit provisioning is unimplemented")
+
+    def reopen(
+        self, binding: StorageBinding, logger: OperationalLogger
+    ) -> AbstractContextManager[BlobStorageService]:
+        raise PendingPersistence("Group B: reopening is unimplemented")
+
+    def graceful_stop(self, binding: StorageBinding) -> None:
+        raise PendingPersistence("Group B: graceful persistence shutdown is unimplemented")
+
+    def is_provisioned(self, target: StorageTarget) -> bool:
+        raise PendingPersistence("Group B: namespace observation is unimplemented")
+
+    def unavailable(self, target: StorageTarget) -> AbstractContextManager[None]:
+        raise PendingPersistence("Group B: resource unavailability is unimplemented")
+
+    def crash_boundary(self, binding: StorageBinding) -> CrashBoundary:
+        raise PendingPersistence("Group B: persistence process selection is unimplemented")
+
+    def crash_external_storage(self, binding: StorageBinding) -> None:
+        raise PendingPersistence("Group B: external crash mechanism is unimplemented")
+
+
+def create_persistence_adapter() -> PersistenceAdapter:
+    """Compose the real persistent backend here when it is available."""
+    return _UnimplementedPersistence()

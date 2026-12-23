@@ -1,6 +1,6 @@
 # Blob storage infrastructure work package
 
-Telemetry Hub stores opaque binary observations and derived outputs. Application consumers use an architect-owned logical contract. Storage may run on separate hosts. Group A defines the executable functional specification for an independently implemented subsystem. [ADR 0002](../adr/0002-blob-storage-group-a.md) records the architectural rationale, alternatives and trade-offs.
+Telemetry Hub stores opaque binary observations and derived outputs. Application consumers use an architect-owned logical contract. Storage may run on separate hosts. Group A defines the executable functional specification for an independently implemented subsystem. [Group B](blob-storage-group-b.md) defines persistence, durability and recovery requirements under [ADR 0003](../adr/0003-blob-storage-group-b.md). [ADR 0002](../adr/0002-blob-storage-group-a.md) records the architectural rationale, alternatives and trade-offs.
 
 ## Ownership
 
@@ -38,7 +38,7 @@ Within the same namespace, identical replay of a previously successful key and c
 
 **Example — lost acknowledgment.** A caller begins an upload using the key `observation-upload-17` and a binary source. The service stores the bytes and assigns UUID `8f5a1d61-8cb3-4d74-9c16-50fe2048c571`, but the caller loses the acknowledgment carrying that receipt. The caller supplies a stream containing the same original bytes and retries with `observation-upload-17`. Because the first store succeeded and its request mapping remains available, the service returns that same UUID and metadata. It therefore creates no duplicate logical object. Reusing the key with changed content raises a conflict. Using a new key would identify a new upload and produce a new UUID.
 
-Group A verifies this replay behavior within the configured operating namespace. Key validation limits, retention, lifetime across restarts, namespace configuration, concurrent replay and recovery of uncertain outcomes remain future decisions subject to Groups B–D.
+Group A verifies this replay behavior within the configured operating namespace. [Group B](blob-storage-group-b.md#d-b3--persistent-idempotency) extends it across restart and recovery and excludes automatic expiry of idempotency associations. Key validation limits, concurrent replay and comprehensive recovery of uncertain outcomes remain separate design and qualification concerns.
 
 ### Storage metadata
 
@@ -60,7 +60,7 @@ These facts belong to storage because it handles the original content. Original 
 
 Caller-owned streams stay open on success and failure. Callers manage destination flushing, closure and any required external durability. Retrieval failure may leave a partial destination modification. No rollback or atomic destination-stream modification guarantee is approved. See [streaming and lifecycle rationale](../adr/0002-blob-storage-group-a.md#streaming-and-lifecycle).
 
-An acknowledged store must be retrievable and inspectable within the configured service's operating namespace. Operations report failure rather than successful incomplete content. Missing and conflicting requests have the explicit error classes above. Other I/O, corruption, recovery, retry after ambiguous outcomes, visibility under concurrency and restart/durability guarantees remain subject to Groups B–D. The contract is synchronous and portable. A concrete backend may use internal asynchronous mechanisms while preserving the interface. Streaming enables incremental transfer, while bounded memory consumption and other resource limits require Group F measurement and qualification.
+An acknowledged store must be retrievable and inspectable within the configured service’s operating namespace. Operations report failure rather than successful incomplete content. Missing and conflicting requests have the explicit error classes above. [Group B](blob-storage-group-b.md#d-b2--durable-acknowledgment-semantics) specifies durability of the complete acknowledged object and its request association across interruptions. Visibility under concurrency, comprehensive interrupted-write outcomes, other I/O failures and corruption/recovery policies remain subject to Groups C–D. The contract is synchronous and portable. A concrete backend may use internal asynchronous mechanisms while preserving the interface. Streaming enables incremental transfer, while bounded memory consumption and other resource limits require Group F measurement and qualification.
 
 ### Operational diagnostics
 
@@ -76,12 +76,12 @@ See the [contributor guide](blob-storage-contributor.md) for the isolated fixtur
 
 | Group | Scope reserved for separate requirements and qualification |
 | --- | --- |
-| B — Persistence and durability | Restart/reopen behavior, persistence acknowledgment, integrity and recovery guarantees, catalog mechanics internal to the backend. |
+| [B — Persistence and durability](blob-storage-group-b.md) | Approved persistence, durable acknowledgement, explicit provisioning/reopening, namespace and recovery requirements; integration and deployment qualification pending concrete backend. |
 | C — Concurrency and atomicity | Concurrent readers/writers, logical identity races, visibility and atomic publication within storage. |
 | D — Fault handling | Interrupted transfers, outages, uncertain outcomes, corruption and cleanup/recovery policies. |
 | E — Authentication and authorization integration | Approved credential boundaries, access control and integration with future authentication mechanisms. |
 | F — Performance characterization | Measured workload sizes, rates, bounded memory, throughput, latency, capacity and limits on representative infrastructure. |
 
-Group A is a functional specification only. Later groups establish their own guarantees and acceptance tests. Backend technology and internal physical layout are implementation choices within the contract. Deletion/retention, distributed topology, cross-store publication and relational metadata remain architect-led decisions where they affect shared contracts. Generic blob storage has no dependency on the PostgreSQL client. No production backend, catalog, database schema, authentication, API, or deployment functionality is delivered in the specification.
+Group A is a functional specification only. Group B now defines additional approved durability and recovery requirements; their actual qualification remains outstanding. Groups C–F establish their own guarantees and acceptance tests. Backend technology and internal physical layout are implementation choices within the contract. Deletion/retention, distributed topology, cross-store publication and relational metadata remain architect-led decisions where they affect shared contracts. Generic blob storage has no dependency on the PostgreSQL client. No production backend, catalog, database schema, authentication, API, or deployment functionality is delivered in the specification.
 
 Internal auditability, logical transaction/provenance reconstruction, watchdogs and subsystem health monitoring remain separate architectural requirements. See [application architecture](../architecture.md#internal-auditability).

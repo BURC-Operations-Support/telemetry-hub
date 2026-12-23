@@ -1,6 +1,7 @@
 """Application-facing blob storage contract.
 
-See docs/work-packages/blob-storage.md for Group A semantics and ownership.
+See docs/work-packages/blob-storage.md for Group A semantics and ownership
+and blob-storage-group-b.md for durability and recovery requirements.
 """
 
 from dataclasses import dataclass
@@ -70,6 +71,9 @@ class BlobStorageService(Protocol):
         is valid and emits the specified operational warning. Ordinary logging
         delivery failure preserves successful storage. The input remains
         caller-owned and open, and its position after failure is unspecified.
+        Successful return acknowledges durability of the complete content,
+        identity, metadata and request association under Group B. Loss of
+        an acknowledgement leaves the outcome uncertain.
         """
         ...
 

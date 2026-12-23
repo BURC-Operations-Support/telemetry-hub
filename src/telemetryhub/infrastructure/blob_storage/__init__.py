@@ -11,6 +11,10 @@ for the contract, qualification workflow and rationale.
 # behind the approved application-facing contract. Replace the test-only
 # composition in tests/blob_storage/backend.py and qualify the shared suite.
 #
-# TODO(Blob storage Groups B–F): Qualify persistence and durability,
-# concurrency and atomicity, fault handling, authentication/authorization
-# integration, and performance under separate architect-approved requirements.
+# TODO(Blob storage Group B): Implement and qualify durable acknowledgement,
+# persistent request associations, and explicit provisioning and verified
+# reopening using the architect-owned tests and deployment procedures.
+#
+# TODO(Blob storage Groups C–F): Qualify concurrency and atomicity, fault
+# handling, authentication/authorization integration, and performance under
+# separate architect-approved requirements.

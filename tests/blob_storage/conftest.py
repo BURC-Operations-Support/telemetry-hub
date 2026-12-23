@@ -10,8 +10,9 @@ import pytest
 from telemetryhub.blob_storage import BlobStorageService
 from telemetryhub.operational_logging import OperationalLogger
 
-from .backend import create_backend
+from .backend import create_backend, create_persistence_adapter
 from .harness import BackendFactory, RecordingLogger
+from .persistence_contract import PersistenceAdapter, ResourceFactory
 
 
 @pytest.fixture
@@ -36,3 +37,18 @@ def storage(
 ) -> Iterator[BlobStorageService]:
     with backend_factory(recording_logger) as service:
         yield service
+
+
+@pytest.fixture
+def persistence_adapter() -> PersistenceAdapter:
+    return create_persistence_adapter()
+
+
+@pytest.fixture
+def resource_factory(tmp_path: Path, persistence_adapter: PersistenceAdapter) -> ResourceFactory:
+    def create() -> AbstractContextManager[str]:
+        work_dir = tmp_path / uuid4().hex
+        work_dir.mkdir()
+        return persistence_adapter.resource(work_dir)
+
+    return create
