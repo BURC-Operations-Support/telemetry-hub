@@ -147,6 +147,10 @@ Systemd, Docker Compose restart mechanisms and other supervisors are illustrativ
 
 [ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Downstream delivery and reconciliation, production wiring and deployment qualification remain separate work.
 
+### Diagnostic delivery and reconciliation
+
+[ADR 0011](adr/0011-diagnostic-delivery.md) approves separate L-C1–L-C4 work packages. [L-C1](work-packages/diagnostic-delivery-group-lc.md) supplies synchronous coordinator operations and a separate injected destination executor. L-C2 composes the two exclusive owners using bounded immutable mailboxes, L-C3 adds event-driven scheduling and independent retry, and L-C4 qualifies integrated lifecycle and reliability. Production composition, later execution packages, deployment policy, watchdog and recovery remain separate.
+
 ## External telemetry ingress and client SDK
 
 Future external API ingestion may need a separately specified durable spool. Distinguish received, durably accepted and authoritatively committed requests. Preserve request identity and idempotence, bounded backpressure, explicit failures, and authentication, authorization and request context relevant to accepted operations. Durably accepted means all information necessary to recover that request is appropriately retained. Streaming and separate payload retention may be needed for images, video, ROS bags and bulk telemetry. Consider transaction manifests, payload storage, relational metadata and blob publication together. The architect owns cross-store publication and authoritative transaction semantics. These payloads stay outside the diagnostic journal.

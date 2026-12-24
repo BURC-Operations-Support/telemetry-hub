@@ -102,16 +102,28 @@ class VolatileAdmission:
             self._routine_pending += routine
             return AdmissionOutcome.ACCEPTED
 
-    def take(self) -> PendingDiagnostic | None:
-        """Transfer the next entry to the caller, freeing its slot immediately.
+    def take(self, *, reliability: Reliability | None = None) -> PendingDiagnostic | None:
+        """Transfer the next overall or next matching entry without waiting.
 
-        A successful take is a handoff, not a persistence acknowledgement.
-        The consumer owns the removed entry and must bound its own in-flight work.
+        Filtering preserves FIFO within each class and leaves the other class
+        queued. Selection is bounded by configured capacity under the existing
+        lock and creates no work outside admission. A take frees a slot and
+        transfers responsibility, without acknowledging persistence.
         """
+        if reliability is not None and type(reliability) is not Reliability:
+            raise ValueError("Invalid dequeue reliability class.")
         with self._lock:
-            if not self._entries:
-                return None
-            entry = self._entries.popleft()
+            if reliability is None:
+                if not self._entries:
+                    return None
+                entry = self._entries.popleft()
+            else:
+                for index, entry in enumerate(self._entries):
+                    if entry.record.reliability is reliability:
+                        del self._entries[index]
+                        break
+                else:
+                    return None
             self._routine_pending -= entry.record.reliability is Reliability.ROUTINE
             return entry
 
