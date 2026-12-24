@@ -28,6 +28,7 @@ def configured(
     set_stage("resource-acquisition", directory=str(directory))
     adapter = create_persistence_adapter()
     directory.mkdir(parents=True, exist_ok=True)
+    failure: BaseException | None = None
     with adapter.resource(directory) as resource:
         try:
             bindings = {}
@@ -41,10 +42,15 @@ def configured(
             set_stage("operations")
             yield adapter, bindings
         except BaseException as exc:
+            failure = exc
             remember_failure(exc)
             raise
         finally:
             set_stage("resource-cleanup", resource=resource)
+    # Contributor resource cleanup must not suppress a failure that escaped
+    # the scenario body. Expected exceptions caught within the body are untouched.
+    if failure is not None:
+        raise failure
 
 
 def stores(

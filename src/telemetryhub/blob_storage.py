@@ -56,6 +56,14 @@ class BlobConflictError(BlobStorageError):
     """An idempotency key is already associated with different content."""
 
 
+class BlobIntegrityError(BlobStorageError):
+    """Known committed content or its authoritative metadata failed integrity checks."""
+
+
+class BlobUnavailableError(BlobStorageError):
+    """Storage is inaccessible or an operational failure prevents completion."""
+
+
 class BlobStorageService(Protocol):
     """Store immutable opaque binary objects using service-assigned UUIDs.
 
@@ -75,7 +83,10 @@ class BlobStorageService(Protocol):
         caller-owned and open, and its position after failure is unspecified.
         Successful return acknowledges durability of the complete content,
         identity, metadata and request association under Group B. Loss of
-        an acknowledgement leaves the outcome uncertain. Under concurrent
+        an acknowledgement leaves the outcome uncertain; replay the original key
+        and bytes to resolve it. Failed input ingestion cannot commit incomplete
+        content. Detected integrity failure and backend unavailability raise
+        BlobIntegrityError and BlobUnavailableError respectively. Under concurrent
         access, acknowledgement includes complete logical publication so a
         subsequent correctly configured caller observes the committed object.
         """
@@ -88,13 +99,18 @@ class BlobStorageService(Protocol):
         the position by the content length when a position is available.
         Account for short writes without seeking or truncating. The caller owns
         flushing and closure. Failure may leave a partial output modification.
-        An unknown identity raises BlobNotFoundError.
+        An unknown identity raises BlobNotFoundError. Successful retrieval
+        verifies original length and SHA-256; detected corruption raises
+        BlobIntegrityError, even after partial destination output. Treat that
+        destination as invalid. Backend unavailability raises BlobUnavailableError.
         """
         ...
 
     def inspect(self, blob_id: UUID) -> BlobMetadata:
         """Return the original storage facts without returning binary contents.
 
-        An unknown identity raises BlobNotFoundError.
+        An unknown identity raises BlobNotFoundError. Detected malformed or
+        inconsistent metadata raises BlobIntegrityError; unavailable storage
+        raises BlobUnavailableError. Inspection need not hash the payload.
         """
         ...
