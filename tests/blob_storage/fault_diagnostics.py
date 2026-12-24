@@ -3,21 +3,28 @@
 from collections.abc import Mapping
 from typing import override
 
-from telemetryhub.operational_logging import Delivery, JSONValue, Severity
+from telemetryhub.operational_logging import (
+    JSONValue,
+    Reliability,
+    Severity,
+    SubmissionOutcome,
+    SubmissionReceipt,
+)
 
 from .harness import RecordingLogger
 
 
 class DiagnosticLogger(RecordingLogger):
-    def __init__(self, delivery: Delivery = Delivery.DELIVERED) -> None:
-        super().__init__(delivery)
+    def __init__(self, outcome: SubmissionOutcome = SubmissionOutcome.ACCEPTED) -> None:
+        super().__init__(outcome)
         self.details: list[str | None] = []
 
     @override
-    def emit(
+    def submit(
         self,
         severity: Severity,
         *,
+        reliability: Reliability,
         event: str,
         component: str,
         message: str,
@@ -25,10 +32,12 @@ class DiagnosticLogger(RecordingLogger):
         context: Mapping[str, JSONValue] | None = None,
         exception: Exception | None = None,
         exception_details: str | None = None,
-    ) -> Delivery:
+        request_confirmation: bool = False,
+    ) -> SubmissionReceipt:
         self.details.append(exception_details)
-        return super().emit(
+        return super().submit(
             severity,
+            reliability=reliability,
             event=event,
             component=component,
             message=message,
@@ -36,4 +45,5 @@ class DiagnosticLogger(RecordingLogger):
             context=context,
             exception=exception,
             exception_details=exception_details,
+            request_confirmation=request_confirmation,
         )

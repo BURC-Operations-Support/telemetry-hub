@@ -12,6 +12,8 @@ from typing import Any, cast
 from uuid import UUID
 
 import pytest
+from test_support.logging_scope import run_logging_case
+from test_support.scope import run_scenario
 
 from telemetryhub import bootstrap
 from telemetryhub.authorized_blob_storage import AuthorizedBlobStorage
@@ -26,7 +28,14 @@ from telemetryhub.blob_storage import (
 )
 from telemetryhub.config import AppConfig, PostgresConfig
 from telemetryhub.environment import Environment
-from telemetryhub.operational_logging import Delivery, Severity
+from telemetryhub.infrastructure.diagnostic_admission import VolatileAdmission
+from telemetryhub.infrastructure.operational_logging import OperationalDiagnosticLogger
+from telemetryhub.operational_logging import (
+    Reliability,
+    Severity,
+    SubmissionOutcome,
+    SubmissionReceipt,
+)
 from telemetryhub.secrets import AppSecrets, PostgresCredentials
 from telemetryhub.security import (
     Action,
@@ -334,9 +343,16 @@ def test_e11_denials_preserve_state_and_streams() -> None:
     assert destination.getvalue() == b"existing prefix"
 
 
-@pytest.mark.parametrize("delivery", [Delivery.DELIVERED, Delivery.FAILED])
-def test_e12_safe_diagnostics(delivery: Delivery) -> None:
-    logger = DiagnosticProbe(delivery)
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        SubmissionOutcome.ACCEPTED,
+        SubmissionOutcome.REJECTED,
+        SubmissionOutcome.FAILED,
+    ],
+)
+def test_e12_safe_diagnostics(outcome: SubmissionOutcome) -> None:
+    logger = DiagnosticProbe(outcome)
     rig = Rig(logger)
     boundary = rig.boundary()
     rig.authentication.failure = AuthenticationError(SECRET)
@@ -362,11 +378,20 @@ def test_e12_safe_diagnostics(delivery: Delivery) -> None:
         Severity.WARNING,
         Severity.ERROR,
     ]
-    for event, action in zip(events, [Action.WRITE, Action.READ, Action.READ], strict=True):
-        assert event.component == "authorized_blob_storage" and event.message
-        assert event.context is not None
-        assert event.context["namespace"] == ALPHA and event.context["action"] == action.value
-        assert "failure_category" in event.context
+    expected = [
+        (Action.WRITE, "authentication_failed", "Authentication failed."),
+        (Action.READ, "authorization_denied", "Permission denied."),
+        (Action.READ, "dependency_failed", "Authorization evaluation unavailable."),
+    ]
+    for event, (action, category, message) in zip(events, expected, strict=True):
+        assert event.component == "authorized_blob_storage" and event.message == message
+        assert event.reliability is Reliability.ROUTINE
+        assert event.context == {
+            "namespace": ALPHA,
+            "action": action.value,
+            "failure_category": category,
+        }
+    assert logger.optional == [(None, None, None, False)] * len(expected)
     for canary in (SECRET, KEY, DATA.decode("latin1"), "synthetic-private-payload"):
         assert canary not in repr(events) and canary not in repr(logger.optional)
     rig.authorization.failure = None
@@ -379,13 +404,47 @@ def test_e12_safe_diagnostics(delivery: Delivery) -> None:
 
 def test_e12_raising_logger_preserves_denial() -> None:
     class BrokenLogger(RecordingLogger):
-        def emit(self, *args: Any, **kwargs: Any) -> Delivery:
+        calls = 0
+
+        def submit(self, *args: Any, **kwargs: Any) -> SubmissionReceipt:
+            self.calls += 1
             raise RuntimeError(SECRET)
 
-    rig = Rig(BrokenLogger())
+    logger = BrokenLogger()
+    rig = Rig(logger)
     with pytest.raises(AuthorizationDeniedError):
         rig.boundary().inspect(EVIDENCE, rig.identity)
-    assert rig.storage.calls == []
+    assert rig.storage.calls == [] and logger.calls == 1
+
+
+def test_e12_group_la_admission_and_full_queue_preserve_denial(tmp_path: Path) -> None:
+    run_logging_case(tmp_path, "blob_storage.test_group_e", "full-queue-denial")
+
+
+def _full_queue_denial_case() -> None:
+    rig = Rig()
+    admission = VolatileAdmission(capacity=2, important_reserve=1)
+    boundary = AuthorizedBlobStorage(
+        namespace=ALPHA,
+        storage=rig.storage,
+        authentication=rig.authentication,
+        authorization=rig.authorization,
+        logger=OperationalDiagnosticLogger(admission=admission),
+    )
+    for _ in range(2):
+        with pytest.raises(AuthorizationDeniedError, match="Permission denied"):
+            boundary.inspect(EVIDENCE, rig.identity)
+    assert rig.storage.calls == [] and admission.snapshot().capacity_rejections == 1
+    entry = admission.take()
+    assert entry is not None and admission.take() is None
+    assert entry.record.event == "security.authorization_denied"
+    assert entry.record.context == {
+        "namespace": ALPHA,
+        "action": "read",
+        "failure_category": "authorization_denied",
+    }
+    assert entry.record.exception is entry.record.correlation_id is entry.acknowledgements is None
+    assert SECRET not in repr(entry.record)
 
 
 @pytest.mark.parametrize(
@@ -445,9 +504,9 @@ def test_e13_independent_substitution_and_no_environment(monkeypatch: pytest.Mon
         def __init__(self) -> None:
             self.events: list[str] = []
 
-        def emit(self, severity: Severity, **kwargs: Any) -> Delivery:
+        def submit(self, severity: Severity, **kwargs: Any) -> SubmissionReceipt:
             self.events.append(kwargs["event"])
-            return Delivery.FAILED
+            return SubmissionReceipt(SubmissionOutcome.FAILED)
 
     class NoEnvironment:
         def __getattr__(self, name: str) -> Any:
@@ -594,3 +653,7 @@ def test_e14_dependency_lookup_failure_is_redacted() -> None:
         )
     assert SECRET not in "".join(traceback.format_exception(raised.value))
     assert rig.order == []
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["full-queue-denial"]:
+    run_scenario(_full_queue_denial_case)

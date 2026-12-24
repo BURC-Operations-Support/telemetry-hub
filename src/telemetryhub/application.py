@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from telemetryhub.operational_logging import OperationalLogger, Severity
+from telemetryhub.operational_logging import OperationalLogger, Reliability, Severity
 
 
 class ServiceBoundary(Protocol):
@@ -25,10 +25,15 @@ class Application:
     def run(self) -> None:
         """Run the injected boundary for the lifetime of the service."""
         if self._logger is not None:
-            self._logger.emit(
-                Severity.INFO,
-                event="application.run.started",
-                component="application",
-                message="Service boundary starting.",
-            )
+            try:
+                self._logger.submit(
+                    Severity.INFO,
+                    reliability=Reliability.ROUTINE,
+                    event="application.run.started",
+                    component="application",
+                    message="Service boundary starting.",
+                )
+            except Exception:
+                # Diagnostic admission cannot decide whether the service runs.
+                pass
         self._boundary.run()

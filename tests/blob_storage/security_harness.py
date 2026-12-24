@@ -13,7 +13,13 @@ from telemetryhub.blob_storage import (
     BlobMetadata,
     BlobNotFoundError,
 )
-from telemetryhub.operational_logging import Delivery, JSONValue, Severity
+from telemetryhub.operational_logging import (
+    JSONValue,
+    Reliability,
+    Severity,
+    SubmissionOutcome,
+    SubmissionReceipt,
+)
 from telemetryhub.security import (
     Action,
     AuthenticationError,
@@ -133,15 +139,16 @@ class StorageProbe:
 class DiagnosticProbe(RecordingLogger):
     """Observe every logger argument, including optional exception details."""
 
-    def __init__(self, delivery: Delivery) -> None:
-        super().__init__(delivery)
-        self.optional: list[tuple[str | None, str | None, str | None]] = []
+    def __init__(self, outcome: SubmissionOutcome) -> None:
+        super().__init__(outcome)
+        self.optional: list[tuple[str | None, str | None, str | None, bool]] = []
 
     @override
-    def emit(
+    def submit(
         self,
         severity: Severity,
         *,
+        reliability: Reliability,
         event: str,
         component: str,
         message: str,
@@ -149,12 +156,19 @@ class DiagnosticProbe(RecordingLogger):
         context: Mapping[str, JSONValue] | None = None,
         exception: Exception | None = None,
         exception_details: str | None = None,
-    ) -> Delivery:
+        request_confirmation: bool = False,
+    ) -> SubmissionReceipt:
         self.optional.append(
-            (correlation_id, repr(exception) if exception is not None else None, exception_details)
+            (
+                correlation_id,
+                repr(exception) if exception is not None else None,
+                exception_details,
+                request_confirmation,
+            )
         )
-        return super().emit(
+        return super().submit(
             severity,
+            reliability=reliability,
             event=event,
             component=component,
             message=message,
@@ -162,4 +176,5 @@ class DiagnosticProbe(RecordingLogger):
             context=context,
             exception=exception,
             exception_details=exception_details,
+            request_confirmation=request_confirmation,
         )

@@ -68,9 +68,9 @@ PARAMETERS = {
         ("empty", "multichunk", "large", "image", "deduplicable", "single", "compressible", "bmp"),
     ),
     "d13": ("fault", ("length", "digest", "identity", "association")),
-    "d14": ("delivery", ("delivered", "failed")),
-    "d15": ("delivery", ("delivered", "failed")),
-    "d19": ("delivery", ("delivered", "failed")),
+    "d14": ("delivery", ("accepted", "failed")),
+    "d15": ("delivery", ("accepted", "failed")),
+    "d19": ("delivery", ("accepted", "failed")),
     "d20": ("seed", (721, 20261223)),
 }
 

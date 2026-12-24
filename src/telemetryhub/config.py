@@ -2,6 +2,7 @@ import os
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 import yaml
 from yaml.nodes import MappingNode
@@ -30,8 +31,20 @@ class PostgresConfig:
 
 
 @dataclass(frozen=True)
+class DiagnosticJournalConfig:
+    """Explicit non-secret, host-local journal location, limits and expected identity."""
+
+    path: Path
+    max_records: int
+    max_payload_bytes: int
+    max_batch_records: int
+    expected_identity: UUID | None = None
+
+
+@dataclass(frozen=True)
 class AppConfig:
     postgres: PostgresConfig
+    diagnostic_journal: DiagnosticJournalConfig | None = None
 
 
 class _ConfigLoader(yaml.SafeLoader):
@@ -69,8 +82,10 @@ def _read_yaml(path: str | Path) -> Mapping[str, object]:
 
     if not isinstance(root, dict):
         raise ConfigError("Configuration YAML must contain a mapping at the root.")
-    if root.keys() - {"postgres"}:
-        raise ConfigError("Unknown configuration section. Supported section: postgres.")
+    if root.keys() - {"postgres", "diagnostic_journal"}:
+        raise ConfigError(
+            "Unknown configuration section. Supported sections: postgres, diagnostic_journal."
+        )
     postgres = root.get("postgres", {})
     if not isinstance(postgres, dict):
         raise ConfigError("postgres must be a mapping.")
@@ -78,7 +93,7 @@ def _read_yaml(path: str | Path) -> Mapping[str, object]:
         raise ConfigError(
             "Unknown postgres field. Supported fields: host, port, database, connect_timeout."
         )
-    return postgres
+    return root
 
 
 def _require_text(value: object, field: str) -> str:
@@ -116,7 +131,10 @@ def load_config(
     path: str | Path | None = None, *, environ: Mapping[str, str] | None = None
 ) -> AppConfig:
     """Load validated settings from defaults, explicit YAML, and environment overrides."""
-    file_fields = _read_yaml(path) if path is not None else {}
+    root = _read_yaml(path) if path is not None else {}
+    file_fields = root.get("postgres", {})
+    assert isinstance(file_fields, Mapping)  # _read_yaml verifies section shape
+    journal = _journal_config(root["diagnostic_journal"]) if "diagnostic_journal" in root else None
     _validate_fields(file_fields)
     env = os.environ if environ is None else environ
     fields = dict(file_fields)
@@ -146,7 +164,8 @@ def load_config(
                 "postgres.connect_timeout",
                 2147483647,
             ),
-        )
+        ),
+        diagnostic_journal=journal,
     )
 
 
@@ -161,3 +180,51 @@ def validate_config(config: AppConfig) -> None:
             "connect_timeout": postgres.connect_timeout,
         }
     )
+    if config.diagnostic_journal is not None:
+        validate_diagnostic_journal_config(config.diagnostic_journal)
+
+
+def _journal_config(section: object) -> DiagnosticJournalConfig:
+    required = {"path", "max_records", "max_payload_bytes", "max_batch_records"}
+    if (
+        not isinstance(section, dict)
+        or not required <= section.keys()
+        or section.keys() - (required | {"expected_identity"})
+    ):
+        raise ConfigError("Invalid diagnostic_journal fields.")
+    identity = None
+    if "expected_identity" in section:
+        value = _require_text(section["expected_identity"], "diagnostic_journal.expected_identity")
+        try:
+            identity = UUID(value)
+        except ValueError:
+            raise ConfigError("diagnostic_journal.expected_identity must be a UUIDv4.") from None
+    config = DiagnosticJournalConfig(
+        path=Path(_require_text(section["path"], "diagnostic_journal.path")),
+        max_records=section["max_records"],
+        max_payload_bytes=section["max_payload_bytes"],
+        max_batch_records=section["max_batch_records"],
+        expected_identity=identity,
+    )
+    validate_diagnostic_journal_config(config)
+    return config
+
+
+def validate_diagnostic_journal_config(config: DiagnosticJournalConfig) -> None:
+    """Validate explicit settings without touching the filesystem."""
+    for name, value in (
+        ("max_records", config.max_records),
+        ("max_payload_bytes", config.max_payload_bytes),
+        ("max_batch_records", config.max_batch_records),
+    ):
+        _require_integer(value, f"diagnostic_journal.{name}", 2**63 - 1)
+    if (
+        not isinstance(config.path, Path)
+        or not config.path.is_absolute()
+        or "\x00" in str(config.path)
+    ):
+        raise ConfigError("diagnostic_journal.path must be an absolute local path.")
+    if config.expected_identity is not None and (
+        type(config.expected_identity) is not UUID or config.expected_identity.version != 4
+    ):
+        raise ConfigError("diagnostic_journal.expected_identity must be a UUIDv4.")

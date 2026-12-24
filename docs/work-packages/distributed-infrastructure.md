@@ -62,6 +62,8 @@ Keep measurements separate from requirements. Approved logical requirements must
 
 ### Failure and recovery
 
+Use [ADR 0008](../adr/0008-diagnostic-reliability-and-autonomous-recovery.md) and the [reliability invariants](../reliability-invariants.md) for future diagnostic and recovery qualification. Work with the journal and delivery owners to characterize hardware, persistent capacity, representative workloads and independent fault domains before proposing guarantees. Separate process termination, reboot and sudden power loss evidence. Assess the independent diagnostic path while PostgreSQL is unavailable and supervision when the application or internal watchdog is unavailable. Deployment investigation should compare external supervision and escalation options under [RD-07](../reliability-decisions.md). Production supervisor selection and automatic restart policy require approval. See the [qualification responsibility](reliability-infrastructure.md) for package 10.
+
 For each relevant failure, document affected services and data, how operators detect it, impact, proposed mitigation or recovery, verification evidence, and residual limits. Consider independent and correlated events.
 
 | Failure class | Questions to investigate |
