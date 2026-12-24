@@ -106,23 +106,62 @@ class ConfirmationOutcome(StrEnum):
     FAILED = "failed"
 
 
+def _validate_journal_evidence(
+    status: PersistenceStatus | None, committed: bool, retired: bool
+) -> None:
+    if type(committed) is not bool or type(retired) is not bool:
+        raise ValueError("Journal evidence must be boolean.")
+    if committed and status in (None, PersistenceStatus.PENDING):
+        raise ValueError("Pending or absent observations cannot establish journal commitment.")
+    if retired and (
+        not committed or status not in (PersistenceStatus.PERSISTED, PersistenceStatus.UNCERTAIN)
+    ):
+        raise ValueError("Retirement requires historical commitment and downstream confirmation.")
+
+
 @dataclass(frozen=True, slots=True)
 class PersistenceAcknowledgement:
-    """Identity-bound evidence supplied by the responsible persistence component."""
+    """Identity-bound evidence supplied by the responsible persistence component.
+
+    The journal flags are established historical facts, independent of the
+    latest status. DURABLE itself establishes journal commitment. Retirement
+    requires matching downstream confirmation and committed journal history.
+    The flags do not imply current physical media integrity.
+    """
 
     record_id: UUID
     status: PersistenceStatus
+    journal_committed: bool = False
+    journal_retired: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.record_id) is not UUID or self.record_id.version != 4:
+            raise ValueError("Acknowledgement requires a UUIDv4 record identity.")
+        if type(self.status) is not PersistenceStatus:
+            raise ValueError("Invalid persistence status.")
+        _validate_journal_evidence(self.status, self.journal_committed, self.journal_retired)
+        if self.status is PersistenceStatus.DURABLE:
+            object.__setattr__(self, "journal_committed", True)
 
 
 @dataclass(frozen=True, slots=True)
 class ConfirmationResult:
-    """One bounded observation. None means no persistence state could be observed."""
+    """One bounded observation, with independent historical journal facts.
+
+    Timeout and unavailable evidence carry no journal facts and do not
+    imply cancellation, loss or retirement.
+    """
 
     record_id: UUID | None
     outcome: ConfirmationOutcome
     status: PersistenceStatus | None = None
+    journal_committed: bool = False
+    journal_retired: bool = False
 
     def __post_init__(self) -> None:
+        _validate_journal_evidence(self.status, self.journal_committed, self.journal_retired)
+        if self.status is PersistenceStatus.DURABLE:
+            object.__setattr__(self, "journal_committed", True)
         if type(self.outcome) is not ConfirmationOutcome:
             raise ValueError("Invalid confirmation outcome.")
         if self.outcome is ConfirmationOutcome.OBSERVED:

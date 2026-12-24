@@ -1,7 +1,7 @@
 """In-process admission and passive acknowledgement for operational diagnostics."""
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from threading import Condition, Lock
 from typing import Protocol
@@ -128,13 +128,14 @@ class _ConfirmationChannel:
 
     The producer receipt observes this channel. A separately composed
     consumer publishes evidence after the relevant acknowledgement boundary.
-    The latest matching observation replaces the previous one. L-A does not
-    govern transition authority across multiple persistence stages.
+    The latest matching observation can update status. Established commitment
+    and retirement facts are retained. The channel does not define downstream
+    retry or reconciliation policy.
     """
 
     def __init__(self, record_id: UUID) -> None:
         self._record_id = record_id
-        self._status = PersistenceStatus.PENDING
+        self._evidence = PersistenceAcknowledgement(record_id, PersistenceStatus.PENDING)
         self._changed = Condition()
 
     def publish(self, acknowledgement: PersistenceAcknowledgement) -> bool:
@@ -147,7 +148,21 @@ class _ConfirmationChannel:
         ):
             return False
         with self._changed:
-            self._status = acknowledgement.status
+            prior = self._evidence
+            if (
+                acknowledgement.journal_retired
+                and not prior.journal_retired
+                and (acknowledgement.status is not PersistenceStatus.PERSISTED)
+            ):
+                return False
+            try:
+                self._evidence = replace(
+                    acknowledgement,
+                    journal_committed=prior.journal_committed or acknowledgement.journal_committed,
+                    journal_retired=prior.journal_retired or acknowledgement.journal_retired,
+                )
+            except ValueError:
+                return False
             self._changed.notify_all()
         return True
 
@@ -160,7 +175,14 @@ class _ConfirmationChannel:
         """
         with self._changed:
             observed = self._changed.wait_for(
-                lambda: self._status is not PersistenceStatus.PENDING, timeout
+                lambda: self._evidence.status is not PersistenceStatus.PENDING, timeout
             )
             outcome = ConfirmationOutcome.OBSERVED if observed else ConfirmationOutcome.TIMED_OUT
-            return ConfirmationResult(self._record_id, outcome, self._status)
+            evidence = self._evidence
+            return ConfirmationResult(
+                self._record_id,
+                outcome,
+                evidence.status,
+                evidence.journal_committed,
+                evidence.journal_retired,
+            )

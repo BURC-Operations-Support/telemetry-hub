@@ -143,6 +143,16 @@ The approved recovery capabilities are controlled retry, backoff and cooldown, r
 
 Systemd, Docker Compose restart mechanisms and other supervisors are illustrative deployment options. The architect has selected no supervisor or automatic action policy through this decision. Future persistent relational operational log storage remains required. A relational adapter is a destination in the delivery architecture and does not own diagnostic semantics or determine health.
 
+### Independent diagnostic journal
+
+[ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Downstream delivery and reconciliation, production wiring and deployment qualification remain separate work.
+
+## External telemetry ingress and client SDK
+
+Future external API ingestion may need a separately specified durable spool. Distinguish received, durably accepted and authoritatively committed requests. Preserve request identity and idempotence, bounded backpressure, explicit failures, and authentication, authorization and request context relevant to accepted operations. Durably accepted means all information necessary to recover that request is appropriately retained. Streaming and separate payload retention may be needed for images, video, ROS bags and bulk telemetry. Consider transaction manifests, payload storage, relational metadata and blob publication together. The architect owns cross-store publication and authoritative transaction semantics. These payloads stay outside the diagnostic journal.
+
+A server-side spool can protect only telemetry the server received. Robot-side persistent buffering remains optional future work. The future BURC Telemetry Client SDK is an independently versioned Python library, initially for lightweight direct submission with explicit bounded timeouts and accurate acknowledgements. Base operation requires no local persistent buffer, hidden worker or uncontrolled retry. Dependency-inverted recording and optional buffered implementations are candidates for later design. Launchpad may integrate through optional dependencies and documented examples. Robot-side Python compatibility remains a separate decision. Group L-B does not implement ingress or SDK capabilities.
+
 ## Internal auditability
 
 [REL-10](reliability-invariants.md#rel-10--separate-authoritative-records) separates attributable audit and transaction provenance from operational diagnostics. Their guarantees remain subject to [RD-08](reliability-decisions.md).
