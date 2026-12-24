@@ -22,7 +22,7 @@ from telemetryhub.blob_storage import (
     BlobStorageService,
     BlobUnavailableError,
 )
-from telemetryhub.operational_logging import Delivery, Severity
+from telemetryhub.operational_logging import Severity, SubmissionOutcome
 
 from .concurrency_model import Object
 from .concurrency_scenarios import configured, graceful_stop
@@ -350,7 +350,7 @@ def corruption_case(
     fault: Corruption,
     *,
     replay: bool = False,
-    delivery: Delivery = Delivery.DELIVERED,
+    delivery: SubmissionOutcome = SubmissionOutcome.ACCEPTED,
 ) -> None:
     with configured(directory / "resource") as (adapter, bindings):
         binding = bindings["experiment"]
@@ -412,13 +412,13 @@ def d13(directory: Path, fault: str) -> None:
 
 
 def d14(directory: Path, delivery: str) -> None:
-    corruption_case(directory, Corruption.MODIFY, replay=True, delivery=Delivery(delivery))
+    corruption_case(directory, Corruption.MODIFY, replay=True, delivery=SubmissionOutcome(delivery))
 
 
 def d15(directory: Path, delivery: str) -> None:
     with configured(directory / "resource") as (adapter, bindings):
         binding = bindings["experiment"]
-        logger = DiagnosticLogger(Delivery(delivery))
+        logger = DiagnosticLogger(SubmissionOutcome(delivery))
         with opened(adapter, binding, logger) as service:
             prior = prepopulate(service)
             set_stage("fault-injection", fault="unavailable")
@@ -552,7 +552,7 @@ def d18(directory: Path) -> None:
 def d19(directory: Path, delivery: str) -> None:
     with configured(directory / "resource") as (adapter, bindings):
         binding = bindings["experiment"]
-        logger = DiagnosticLogger(Delivery(delivery))
+        logger = DiagnosticLogger(SubmissionOutcome(delivery))
         with opened(adapter, binding, logger) as service:
             secret_data = PAYLOAD_CANARY.encode() + DATA
             prior = collect_acknowledged(

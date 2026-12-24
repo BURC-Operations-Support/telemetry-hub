@@ -139,13 +139,13 @@ def test_d13_metadata_corruption(tmp_path, request, fault):
 
 
 @pending
-@pytest.mark.parametrize("delivery", ["delivered", "failed"])
+@pytest.mark.parametrize("delivery", ["accepted", "failed"])
 def test_d14_corrupted_replay(tmp_path, request, delivery):
     run("d14", tmp_path, request, delivery=delivery)
 
 
 @pending
-@pytest.mark.parametrize("delivery", ["delivered", "failed"])
+@pytest.mark.parametrize("delivery", ["accepted", "failed"])
 def test_d15_unavailable_before_operation(tmp_path, request, delivery):
     run("d15", tmp_path, request, delivery=delivery)
 
@@ -167,7 +167,7 @@ def test_d18_namespace_failure_isolation(tmp_path, request):
 
 
 @pending
-@pytest.mark.parametrize("delivery", ["delivered", "failed"])
+@pytest.mark.parametrize("delivery", ["accepted", "failed"])
 def test_d19_diagnostics(tmp_path, request, delivery):
     run("d19", tmp_path, request, delivery=delivery)
 

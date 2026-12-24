@@ -2,7 +2,7 @@
 
 The contract below describes the accepted [ADR 0001 foundation](../adr/0001-operational-logging.md). [ADR 0008](../adr/0008-diagnostic-reliability-and-autonomous-recovery.md) sets the target for subsequent work. Current delivery values retain their meanings below. No value acknowledges independent journal durability or confirmed downstream persistence.
 
-The lead architect requires independent operational diagnostics for application and infrastructure consumers. Consumers import `OperationalLogger`, `Severity` and optionally `Delivery` from `telemetryhub.operational_logging`. Inject the contract through constructors. The composition root selects the backend and its resources. Consumers provide stable event classifications and subsystem names, and supply a correlation identifier when they already have one.
+The lead architect requires independent operational diagnostics for application and infrastructure consumers. Legacy callers of `StructuredLogger.emit` use `Severity` and `Delivery` from `telemetryhub.operational_logging`. The composition root selects the backend and owns its resources. Application consumers now inject the hardened `OperationalLogger` Protocol from [Group L-A](operational-logging-group-la.md). Consumers provide stable event classifications and subsystem names, and supply a correlation identifier when they already have one.
 
 ## Record and delivery
 
@@ -44,6 +44,6 @@ The example uses process-owned streams. A composition root that opens a file or 
 
 The foundation also exposes `RecordingSink.records` as a copy of its recorded snapshots. Consumer-only tests may instead inject a recorder implementing the application-facing Protocol, with no backend import. Production composition will inject the configured logger when the real service graph is available.
 
-## Future contract hardening
+## Hardened producer pathway
 
-Follow the [reliability invariants](../reliability-invariants.md), especially REL-01–REL-05. The [reliability work packages](reliability-infrastructure.md) separate producer contract hardening from journal and delivery implementation. The Lead Software Architect must approve [RD-01](../reliability-decisions.md), including classification, acknowledgement, admission and compatibility. Preserve the current foundation and accepted blob/security contracts pending that revision. Future alternatives need evidence for producer isolation, accurate outcomes, safe diagnostics and resource limits.
+[ADR 0009](../adr/0009-operational-logging-group-la.md) and [Group L-A](operational-logging-group-la.md) define `submit`, volatile admission and optional confirmation. Do not wire a synchronous `StructuredLogger` or its fallback into that path. The synchronous `emit` and `Delivery` remain legacy sink-call contracts. No delivery value is reinterpreted as volatile acceptance or durable evidence.

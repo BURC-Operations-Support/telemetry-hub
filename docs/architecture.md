@@ -85,18 +85,20 @@ The composition root currently raises `ServiceUnavailableError` before acquiring
 
 ### Accepted foundation
 
-[ADR 0001](adr/0001-operational-logging.md) and the [operational logging contract](work-packages/operational-logging.md) describe today's synchronous, best-effort structured logger. `Application` accepts an optional logger and emits a pre-run event when supplied. `AuthorizedBlobStorage` requires an injected logger and preserves security denials when diagnostic delivery fails. Bootstrap does not yet assemble a production service graph or logging sink. The current delivery status reports a sink call, with no durable acknowledgement.
+[ADR 0001](adr/0001-operational-logging.md) and the [foundation work package](work-packages/operational-logging.md) describe the retained synchronous logger and its sink-call delivery status. [ADR 0009](adr/0009-operational-logging-group-la.md) and [Group L-A](work-packages/operational-logging-group-la.md) define the separate hardened producer port with bounded volatile admission and optional independent evidence confirmation. `Application` and `AuthorizedBlobStorage` use the hardened port. Bootstrap does not yet assemble a production service graph or logging sink. Volatile admission confers no durable acknowledgement.
 
 ```mermaid
 flowchart LR
     App["Application (optional logger)"] --> Port["OperationalLogger Protocol"]
     Blob["AuthorizedBlobStorage (required logger)"] --> Port
-    Logger["StructuredLogger"] --> Port
-    Logger --> Sink["LogSink Protocol"]
+    Hardened["OperationalDiagnosticLogger"] --> Port
+    Hardened --> Admission["DiagnosticAdmission Protocol"]
+    Pool["VolatileAdmission"] --> Admission
+    Legacy["StructuredLogger (legacy)"] --> Sink["LogSink Protocol"]
     Stream["StreamSink"] --> Sink
     Recorder["RecordingSink (tests)"] --> Sink
     Stream --> Output["Borrowed text stream"]
-    Logger --> Fallback["Separate borrowed fallback stream"]
+    Legacy --> Fallback["Separate borrowed fallback stream"]
 ```
 
 ### Approved logical responsibilities

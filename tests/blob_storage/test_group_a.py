@@ -16,7 +16,7 @@ from telemetryhub.blob_storage import (
     BlobNotFoundError,
     BlobStorageService,
 )
-from telemetryhub.operational_logging import Delivery, Severity
+from telemetryhub.operational_logging import Severity, SubmissionOutcome
 
 from .harness import BackendFactory, RecordingLogger
 from .pending import pending_backend
@@ -420,7 +420,7 @@ def test_a22_empty_object_warning(
 
 
 def test_a23_failed_logging_does_not_invalidate_storage(backend_factory: BackendFactory) -> None:
-    logger = RecordingLogger(Delivery.FAILED)
+    logger = RecordingLogger(SubmissionOutcome.FAILED)
     with backend_factory(logger) as storage:
         receipt = store(storage, "empty-logger-failed", b"")
         assert_metadata(receipt, b"")

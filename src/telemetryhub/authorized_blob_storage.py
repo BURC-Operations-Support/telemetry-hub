@@ -4,7 +4,7 @@ from typing import Never
 from uuid import UUID
 
 from telemetryhub.blob_storage import BinaryInput, BinaryOutput, BlobMetadata, BlobStorageService
-from telemetryhub.operational_logging import OperationalLogger, Severity
+from telemetryhub.operational_logging import OperationalLogger, Reliability, Severity
 from telemetryhub.security import (
     Action,
     AuthenticationError,
@@ -51,7 +51,7 @@ class AuthorizedBlobStorage[T]:
                     (storage, "store"),
                     (storage, "retrieve"),
                     (storage, "inspect"),
-                    (logger, "emit"),
+                    (logger, "submit"),
                 )
             )
         except Exception:
@@ -74,8 +74,9 @@ class AuthorizedBlobStorage[T]:
         else:
             category, severity = "dependency_failed", Severity.ERROR
         try:
-            self._logger.emit(
+            self._logger.submit(
                 severity,
+                reliability=Reliability.ROUTINE,
                 event=f"security.{category}",
                 component="authorized_blob_storage",
                 message=str(error),

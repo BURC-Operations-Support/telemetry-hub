@@ -6,8 +6,11 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
+from test_support.logging_scope import run_logging_case
+from test_support.scope import run_scenario, set_stage
 
 from telemetryhub.infrastructure.operational_logging import (
     RecordingSink,
@@ -190,7 +193,11 @@ def test_l08_secret_protection() -> None:
     assert fallback.getvalue()
 
 
-def test_l09_concurrent_logging() -> None:
+def test_l09_concurrent_logging(tmp_path: Path) -> None:
+    run_logging_case(tmp_path, "test_operational_logging", "legacy-concurrent")
+
+
+def _concurrent_logging_case() -> None:
     stream = io.StringIO()
     log = logger(StreamSink(stream))
 
@@ -213,15 +220,14 @@ def test_l09_concurrent_logging() -> None:
     }
 
 
-def test_l10_sink_failure() -> None:
+def _sink_failure_case() -> None:
     sink = FailingSink()
     log = StructuredLogger(sink=sink, fallback=io.StringIO())
     assert emit(log) is Delivery.FAILED
     assert sink.calls == 1
 
 
-@pytest.mark.parametrize("failure", [KeyboardInterrupt(), SystemExit(3)])
-def test_l10_process_control_propagates(failure: BaseException) -> None:
+def _process_control_case(failure: BaseException) -> None:
     fallback = io.StringIO()
     with pytest.raises(type(failure)):
         emit(StructuredLogger(sink=FailingSink(failure), fallback=fallback))
@@ -238,7 +244,7 @@ class BrokenStream(io.StringIO):
         raise OSError("fallback-secret-canary")
 
 
-def test_l11_independent_fallback() -> None:
+def _independent_fallback_case() -> None:
     sink, fallback = FailingSink(), io.StringIO()
     assert emit(StructuredLogger(sink=sink, fallback=fallback)) is Delivery.FAILED
     lines = fallback.getvalue().splitlines()
@@ -258,24 +264,32 @@ def test_l12_dependency_injection() -> None:
             """
 import sys
 from telemetryhub.application import Application
-from telemetryhub.operational_logging import Delivery, Severity
+from telemetryhub.operational_logging import Reliability, Severity, SubmissionOutcome, SubmissionReceipt
+from uuid import uuid4
 class Recorder:
     def __init__(self):
         self.events = []
-    def emit(self, severity, **fields):
+    def submit(self, severity, **fields):
         self.events.append((severity, fields))
-        return Delivery.DELIVERED
+        return SubmissionReceipt(SubmissionOutcome.ACCEPTED, uuid4())
 class Boundary:
     def run(self):
-        pass
+        assert recorder.events == [(Severity.INFO, {
+            "reliability": Reliability.ROUTINE,
+            "event": "application.run.started",
+            "component": "application",
+            "message": "Service boundary starting.",
+        })]
+        self.ran = True
 recorder = Recorder()
-Application(boundary=Boundary(), logger=recorder).run()
-assert any(level is Severity.INFO and fields["component"] == "application"
-           for level, fields in recorder.events)
+boundary = Boundary()
+Application(boundary=boundary, logger=recorder).run()
+assert boundary.ran
 assert "telemetryhub.infrastructure.operational_logging" not in sys.modules
 """,
         ],
         check=True,
+        timeout=10,
     )
 
 
@@ -300,6 +314,7 @@ assert before == (list(root.handlers), root.level, dict(logging.Logger.manager.l
 """,
         ],
         check=True,
+        timeout=10,
     )
 
 
@@ -357,3 +372,57 @@ def test_l18_context_isolation() -> None:
     log.emit(Severity.INFO, event="second", component="worker", message="Second", context=context)
     assert sink.records[0].get("context") == {"nested": {"count": 1, "password": "[REDACTED]"}}
     assert sink.records[1].get("context") == {"nested": {"count": 2, "password": "[REDACTED]"}}
+
+
+def test_l10_l11_and_legacy_stream_failures_are_contained(tmp_path: Path) -> None:
+    run_logging_case(tmp_path, "test_operational_logging", "legacy-failures")
+
+
+def _legacy_failures_case() -> None:
+    set_stage("legacy-sink-failure")
+    _sink_failure_case()
+    for failure in (KeyboardInterrupt(), SystemExit(3)):
+        set_stage("legacy-process-control", exception=type(failure).__name__)
+        _process_control_case(failure)
+    set_stage("legacy-independent-fallback")
+    _independent_fallback_case()
+    for fault in ("short_write", "flush", "preparation"):
+        set_stage("legacy-stream-failure", fault=fault)
+        _uncertain_delivery_case(fault)
+
+
+def _uncertain_delivery_case(fault: str) -> None:
+    class ObservedStream(io.StringIO):
+        flushed = 0
+
+        def write(self, line: str) -> int:
+            return super().write(line[:7] if fault == "short_write" else line)
+
+        def flush(self) -> None:
+            self.flushed += 1
+            if fault == "flush":
+                raise OSError("opaque-flush-canary")
+
+    main, fallback = ObservedStream(), io.StringIO()
+    clock = (lambda: NOW.replace(tzinfo=None)) if fault == "preparation" else (lambda: NOW)
+    legacy = StructuredLogger(sink=StreamSink(main), fallback=fallback, clock=clock)
+    assert emit(legacy) is Delivery.FAILED
+    assert fallback.getvalue() == (
+        '{"severity":"ERROR","event":"logging.delivery_failed",'
+        '"message":"Operational log delivery failed or is uncertain."}\n'
+    )
+    if fault == "short_write":
+        assert len(main.getvalue()) == 7 and main.flushed == 0
+    elif fault == "flush":
+        assert json.loads(main.getvalue())["event"] == "connection.checked"
+        assert main.flushed == 1
+    else:
+        assert main.getvalue() == "" and main.flushed == 0
+
+
+if __name__ == "__main__":
+    cases = {
+        "legacy-concurrent": _concurrent_logging_case,
+        "legacy-failures": _legacy_failures_case,
+    }
+    run_scenario(cases[sys.argv[1]])

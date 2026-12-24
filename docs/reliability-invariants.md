@@ -16,7 +16,7 @@ Operational logging failure must preserve the authoritative result of otherwise 
 
 Routine operational observations may use best-effort delivery. Important operational observations require stronger durability and recovery guarantees. Authoritative audit and transaction provenance records have separate architect-owned semantics. Severity expresses diagnostic significance and does not determine required reliability.
 
-Distinguish volatile acceptance, independent durable journal retention, confirmed downstream persistence, rejection or failure, and uncertain outcomes. These are logical states or outcomes. Exact public names, signatures and admission protocols remain open. Loss or uncertainty concerning important diagnostics must not be treated as successful durable persistence.
+Distinguish volatile acceptance, independent durable journal retention, confirmed downstream persistence, rejection or failure, and uncertain outcomes. These are logical states or outcomes. [Group L-A](work-packages/operational-logging-group-la.md) defines the producer and volatile handoff interfaces. Durable journal and downstream contracts remain open. Loss or uncertainty concerning important diagnostics must not be treated as successful durable persistence.
 
 ## REL-04 — Independent durable journal
 

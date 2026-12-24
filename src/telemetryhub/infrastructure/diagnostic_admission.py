@@ -1,0 +1,166 @@
+"""In-process admission and passive acknowledgement for operational diagnostics."""
+
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
+from threading import Condition, Lock
+from typing import Protocol
+from uuid import UUID
+
+from telemetryhub.operational_logging import (
+    ConfirmationOutcome,
+    ConfirmationResult,
+    PersistenceAcknowledgement,
+    PersistenceStatus,
+    PreparedDiagnostic,
+    Reliability,
+)
+
+
+class AdmissionOutcome(Enum):
+    """The admission collaborator either took ownership or refused the entry."""
+
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class AcknowledgementPublisher(Protocol):
+    """Consumer-side port for trusted evidence. It neither performs nor proves writes."""
+
+    def publish(self, acknowledgement: PersistenceAcknowledgement) -> bool:
+        """Publish matching evidence. False means it was refused."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PendingDiagnostic:
+    """Immutable record with an optional, separately owned observation channel."""
+
+    record: PreparedDiagnostic
+    acknowledgements: AcknowledgementPublisher | None = None
+
+
+class DiagnosticAdmission(Protocol):
+    """Borrowed in-process handoff boundary, independently substitutable.
+
+    A successful return transfers precisely one entry to the collaborator.
+    A refusal or ordinary exception must leave ownership with the caller.
+    Implementations must have bounded resource usage and must not wait for
+    space, call downstream sinks, or invoke producer logging.
+    """
+
+    def admit(self, entry: PendingDiagnostic) -> AdmissionOutcome:
+        """Attempt immediate admission and report whether ownership transferred."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class AdmissionSnapshot:
+    """One coherent view of occupancy and cumulative capacity rejections."""
+
+    pending: int
+    routine_pending: int
+    capacity_rejections: int
+
+
+class VolatileAdmission:
+    """Bounded FIFO for threads in one process. The composition root owns it.
+
+    Capacity counts queued records, not bytes or work removed by a consumer.
+    At least one slot must be protected from routine records. Important entries
+    may use any remaining slot. A short lock guards the queue and counters.
+    There are no worker threads, callbacks, sink operations or waits for space.
+    """
+
+    def __init__(self, *, capacity: int, important_reserve: int) -> None:
+        if (
+            type(capacity) is not int
+            or type(important_reserve) is not int
+            or not 1 <= important_reserve <= capacity
+        ):
+            raise ValueError("Require explicit integer capacity and 1 <= reserve <= capacity.")
+        self._capacity = capacity
+        self._routine_limit = capacity - important_reserve
+        self._entries: deque[PendingDiagnostic] = deque()
+        self._routine_pending = 0
+        self._capacity_rejections = 0
+        self._lock = Lock()
+
+    def admit(self, entry: PendingDiagnostic) -> AdmissionOutcome:
+        """Transfer ownership without eviction, or count and report capacity refusal."""
+        reliability = entry.record.reliability
+        if type(reliability) is not Reliability:
+            raise ValueError("Prepared diagnostics must have an explicit reliability class.")
+        routine = reliability is Reliability.ROUTINE
+        with self._lock:
+            if len(self._entries) == self._capacity or (
+                routine and self._routine_pending == self._routine_limit
+            ):
+                self._capacity_rejections += 1
+                return AdmissionOutcome.REJECTED
+            self._entries.append(entry)
+            self._routine_pending += routine
+            return AdmissionOutcome.ACCEPTED
+
+    def take(self) -> PendingDiagnostic | None:
+        """Transfer the next entry to the caller, freeing its slot immediately.
+
+        A successful take is a handoff, not a persistence acknowledgement.
+        The consumer owns the removed entry and must bound its own in-flight work.
+        """
+        with self._lock:
+            if not self._entries:
+                return None
+            entry = self._entries.popleft()
+            self._routine_pending -= entry.record.reliability is Reliability.ROUTINE
+            return entry
+
+    def snapshot(self) -> AdmissionSnapshot:
+        """Read occupancy and capacity refusal counts under the admission lock."""
+        with self._lock:
+            return AdmissionSnapshot(
+                len(self._entries), self._routine_pending, self._capacity_rejections
+            )
+
+
+class _ConfirmationChannel:
+    """Per-record passive evidence channel, with no registry or worker.
+
+    The producer receipt observes this channel. A separately composed
+    consumer publishes evidence after the relevant acknowledgement boundary.
+    The latest matching observation replaces the previous one. L-A does not
+    govern transition authority across multiple persistence stages.
+    """
+
+    def __init__(self, record_id: UUID) -> None:
+        self._record_id = record_id
+        self._status = PersistenceStatus.PENDING
+        self._changed = Condition()
+
+    def publish(self, acknowledgement: PersistenceAcknowledgement) -> bool:
+        """Accept only well-typed evidence matching this exact record identity."""
+        if (
+            type(acknowledgement) is not PersistenceAcknowledgement
+            or type(acknowledgement.record_id) is not UUID
+            or acknowledgement.record_id != self._record_id
+            or type(acknowledgement.status) is not PersistenceStatus
+        ):
+            return False
+        with self._changed:
+            self._status = acknowledgement.status
+            self._changed.notify_all()
+        return True
+
+    def wait(self, timeout: float) -> ConfirmationResult:
+        """Observe nonpending evidence or return PENDING at the finite deadline.
+
+        The receipt validates the budget. Condition.wait_for uses a monotonic
+        deadline and releases the lock while waiting. No external I/O, worker
+        allocation, or cancellation is involved.
+        """
+        with self._changed:
+            observed = self._changed.wait_for(
+                lambda: self._status is not PersistenceStatus.PENDING, timeout
+            )
+            outcome = ConfirmationOutcome.OBSERVED if observed else ConfirmationOutcome.TIMED_OUT
+            return ConfirmationResult(self._record_id, outcome, self._status)
