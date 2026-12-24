@@ -2,6 +2,8 @@
 
 Status: architect requirements and foundational implementation accepted following independent acceptance review.
 
+[ADR 0008](0008-diagnostic-reliability-and-autonomous-recovery.md) establishes stronger requirements for future diagnostic infrastructure and supersedes universal best effort as a sufficient target. This record remains authoritative for the accepted foundation and its existing synchronous sink-call and fallback semantics. The original decision and then-deferred scope are retained below.
+
 ## Context
 
 Telemetry Hub needs reusable diagnostics across application and infrastructure components, including during infrastructure failures. The historical phase roadmap is deprecated. The previously proposed Phase 4A data architecture is not adopted.

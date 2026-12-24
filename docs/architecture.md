@@ -81,29 +81,69 @@ The composition root currently raises `ServiceUnavailableError` before acquiring
 
 ## Operational logging and health
 
-Operational logging is an independent infrastructure work package. Application services, PostgreSQL clients, blob storage, API boundaries and distributed workers receive an application-facing logging dependency through explicit construction. Each subsystem owns its diagnostic event classifications. The lead architect owns the shared contract, semantic transaction boundaries and authoritative logical data definitions. Establish a single authoritative source of truth for each shared responsibility and define subsystem ownership before adding dependencies.
+[ADR 0008](adr/0008-diagnostic-reliability-and-autonomous-recovery.md) approves the direction for observable, fault-isolated operation and controlled autonomous recovery. The [reliability invariants](reliability-invariants.md) define the target guarantees. The [work-package sequence](work-packages/reliability-infrastructure.md) identifies dependencies and verification responsibilities. The [decision register](reliability-decisions.md) records choices reserved for the Lead Software Architect.
 
-The implemented [operational logging contract](work-packages/operational-logging.md) provides structured, secret-safe events and exception diagnostics through a synchronous JSON-lines sink or an independently injected sink. `Application` accepts an optional logger for existing lifecycle callers, and emits a startup event when supplied. The composition root remains responsible for future service graph assembly and resource acquisition. The current unavailable service behavior is preserved.
+### Accepted foundation
+
+[ADR 0001](adr/0001-operational-logging.md) and the [operational logging contract](work-packages/operational-logging.md) describe today's synchronous, best-effort structured logger. `Application` accepts an optional logger and emits a pre-run event when supplied. `AuthorizedBlobStorage` requires an injected logger and preserves security denials when diagnostic delivery fails. Bootstrap does not yet assemble a production service graph or logging sink. The current delivery status reports a sink call, with no durable acknowledgement.
 
 ```mermaid
 flowchart LR
-    App["Application (optional injected dependency)"] --> Port["OperationalLogger protocol"]
-    Future["Future services, PostgreSQL, blob, API, workers"] -.-> Port
+    App["Application (optional logger)"] --> Port["OperationalLogger Protocol"]
+    Blob["AuthorizedBlobStorage (required logger)"] --> Port
     Logger["StructuredLogger"] --> Port
-    Logger --> Sink["LogSink protocol"]
+    Logger --> Sink["LogSink Protocol"]
     Stream["StreamSink"] --> Sink
-    Recorder["RecordingSink"] --> Sink
+    Recorder["RecordingSink (tests)"] --> Sink
     Stream --> Output["Borrowed text stream"]
-    Logger --> Fallback["Independent borrowed fallback stream"]
-    Composition["Future composition wiring"] -.-> Logger
-    Composition -.-> Stream
+    Logger --> Fallback["Separate borrowed fallback stream"]
 ```
 
-Keep operational diagnostics distinct from external robot telemetry and internal audit records. Infrastructure failures, including a failed PostgreSQL log destination, must remain independently diagnosable. Provide useful exception types, safe detail and stack locations without exposing credentials or payloads. The system requires watchdog and subsystem health-monitoring capabilities. Their contracts, checks, lifecycle, scheduling and deployment remain architect-led future work.
+### Approved logical responsibilities
 
-Future persistent relational operational log storage is a requirement. The lead architect reserves the logical schema, guarantees, retention, ordering, failure semantics and integration design. No database log sink is implemented. See [ADR 0001](adr/0001-operational-logging.md).
+These responsibilities can share a process, executable, container or host where the approved fault model permits. Boundaries protect authority and fault independence. They do not prescribe deployment units.
+
+| Responsibility | Boundary |
+| --- | --- |
+| Operational logger | Records structured observations, diagnostics, exceptions and internal activity. Health assessment belongs to the watchdog, corrective action to policy and execution, and authoritative lineage to transaction provenance. |
+| Diagnostic journal | Retains designated reliable diagnostics independently in nonvolatile storage while downstream confirmation is pending. The journal maintains integrity and bounded retention without interpreting record meaning. |
+| Delivery and reconciliation service | Transfers records to configured destinations, handles acknowledgements, retries, backlog and reconciliation, and preserves record identity and meaning. |
+| Watchdog | Observes subsystem activity and independently evaluates health, degradation and progress. Detects missing observations and reports assessments and transitions. It requires sources beyond persisted logs and leaves subsystem-specific repairs to the recovery executor. |
+| Recovery policy | Selects appropriate corrective actions from health observations, diagnosed conditions and approved operating policies. |
+| Recovery executor | Performs approved corrective actions through explicitly defined interfaces within granted authority. |
+| External supervisor | Observes and supervises from outside the Telemetry Hub application process, including when the internal watchdog or process is disabled. |
+| Audit service | Produces attributable records of actions, authority and outcomes under separate completeness, integrity and retention guarantees. |
+| Transaction provenance | Establishes reliable provenance for authoritative data and transactions under separate transactional and durability guarantees. |
+
+### Intended observation, delivery and recovery flows
+
+The diagram is conceptual. Its arrows describe information and action flows, not calls, process placement or selected technologies. Composition owns the resource lifetimes and injects abstract dependencies. The persistence path must satisfy the [operational cycle prohibition](reliability-invariants.md#rel-01--dependency-direction-and-ownership).
+
+```mermaid
+flowchart LR
+    Subsystems["Subsystems"] -->|"activity and independent probes"| Watchdog["Watchdog"]
+    Subsystems -->|"operational observations"| Logger["Operational logger"]
+    Watchdog -->|"assessments and transitions"| Policy["Recovery policy"]
+    Policy -->|"authorized actions"| Executor["Recovery executor"]
+    Executor -->|"approved interfaces"| Subsystems
+    Watchdog -->|"health observations"| Logger
+    Policy -->|"selected actions"| Logger
+    Executor -->|"attempts and outcomes"| Logger
+    Logger -->|"diagnostics requiring durable retention"| Journal["Independent nonvolatile journal"]
+    Journal -->|"pending records"| Delivery["Delivery and reconciliation"]
+    Delivery -->|"idempotent persistence"| Destination["Configured destination"]
+    Destination -->|"confirmation"| Delivery
+    Delivery -->|"retire only confirmed records"| Journal
+    Supervisor["External supervisor"] -->|"outside-process observation and supervision"| TH["Telemetry Hub application process"]
+```
+
+The approved recovery capabilities are controlled retry, backoff and cooldown, resource reinitialization, graceful degradation, subsystem isolation, subsystem restart where appropriate, graceful application restart, external process or container restart, escalation to human intervention, and protection against uncontrolled restart loops. Any selected correction must satisfy [REL-09](reliability-invariants.md#rel-09--authorized-recovery-and-external-supervision). An unavailable external dependency may call for backoff, isolation or escalation. Restarting Telemetry Hub is not necessarily appropriate.
+
+Systemd, Docker Compose restart mechanisms and other supervisors are illustrative deployment options. The architect has selected no supervisor or automatic action policy through this decision. Future persistent relational operational log storage remains required. A relational adapter is a destination in the delivery architecture and does not own diagnostic semantics or determine health.
 
 ## Internal auditability
+
+[REL-10](reliability-invariants.md#rel-10--separate-authoritative-records) separates attributable audit and transaction provenance from operational diagnostics. Their guarantees remain subject to [RD-08](reliability-decisions.md).
 
 Telemetry Hub requires a structured, queryable internal audit trail to reconstruct its own activity, operational decisions, failures, recovery actions, and state evolution across machines. Operational software logs support troubleshooting. Internal audit records support reconstruction and accountability. Robot telemetry represents the behavior of external robots. Each concern has its own logical contract even if physical infrastructure is shared. Auditability does not require event sourcing. Reliable logical transaction and provenance records must support historical reconstruction of operations, inputs, decisions, state transitions and recovery outcomes. Their semantics are distinct from database-engine recovery logs such as PostgreSQL WAL. The lead architect will define the logical contracts, required guarantees and authoritative sources before persistence is implemented.
 
@@ -117,7 +157,7 @@ flowchart LR
     Robots["External robots"] -. "produce" .-> Telemetry["Robot telemetry"]
 ```
 
-Place the eventual recording contract at an architect-owned application-facing boundary, shared by components that need to emit audit events. Keep concrete persistence and delivery behind that boundary. Producers receive an explicit dependency and neither write audit tables nor construct audit clients. Each process composition root owns the recording resources it acquires and wires them into its local producers, including distributed workers. Define shutdown order and any required audit flush before closing dependencies such as a database or transport. No recorder or recording Protocol is wired today.
+Place the eventual audit and provenance contracts at architect-owned application-facing boundaries. Keep concrete persistence and delivery behind those boundaries. Producers receive explicit dependencies and leave record persistence and client construction to the appropriate owners. Each process composition root owns the recording resources it acquires and wires them into its local producers, including distributed workers. Define shutdown order and any required recording flush before closing dependencies such as a database or transport. No recorder or recording Protocol is wired today.
 
 Candidate record fields include event classification, component and execution-node identity, service instance and software revision, occurrence and recording times, correlation and causation IDs, outcome, state transition, failure or recovery details, performance measurements, and structured event-specific metadata. These are inputs to the logical design.
 
@@ -141,7 +181,8 @@ Successful store return is a durable commitment to original content, blob UUID, 
 | --- | --- | --- |
 | Process entry, settings, composition, and lifecycle | Architect owns `cli.py`, `__main__.py`, `config.py`, `secrets.py`, `environment.py`, `bootstrap.py`, and `application.py`. | Wire a real service graph after the required dependencies and contracts exist. |
 | Logical data model and use cases | Architect approves domain models, service operations, and shared contracts. | Add modules when the first use case and its logical data model are agreed. |
-| Operational logging | Architect owns the contract in `operational_logging.py` and foundation in `infrastructure/operational_logging.py`. | Wire explicitly into future approved consumers and design relational persistence separately. |
+| Operational logging | Architect owns the contract in `operational_logging.py` and foundation in `infrastructure/operational_logging.py`. | Harden the contract under ADR 0008 and wire future approved consumers. |
+| Reliability and recovery infrastructure | Architect owns shared guarantees and responsibility boundaries. Composition owns resources it acquires. Deployment supervision remains separately scoped. | Follow the [reliability work packages](work-packages/reliability-infrastructure.md) for journal, delivery, watchdog, recovery and supervision. |
 | Internal auditability | Architect owns the logical audit design and application-facing contract. Contributors may propose physical persistence, delivery, and reliability mechanisms through ADRs. | Agree on event classes, transaction and failure behavior, and resource ownership before wiring any producers. |
 | PostgreSQL | Persistence contributor owns `infrastructure/postgres/` within the approved contract. See the [PostgreSQL work package](work-packages/postgresql.md). | Implement the adapter with explicit `PostgresConfig` and `PostgresCredentials`. Before implementation, settle the first required operations, transaction and resource ownership, and execution model. |
 | API | API contributor owns `telemetry_api.py` and its tests within the approved external and application service contracts. | Implement the service boundary after its use cases, external contract, and lifecycle requirements are agreed. |
