@@ -146,3 +146,8 @@ Group C runs inside reusable [test process supervision](docs/verification-infras
 ### Blob storage fault handling
 
 [Group D](docs/work-packages/blob-storage-group-d.md) specifies interrupted writes, uncertain acknowledgement, stream faults, integrity verification, explicit failure classification and diagnostic behavior. Its routine and extended suites use the existing test supervisor and contributor-owned genuine fault adapter. [Distributed interruption qualification](docs/work-packages/blob-storage-group-d-qualification.md) remains outstanding with the concrete backend.
+
+
+### Application security
+
+[Group E](docs/work-packages/blob-storage-group-e.md) provides reusable authentication and authorization protocols and a namespace-bound application service that checks permission before invoking internal blob storage. [ADR 0007](docs/adr/0007-blob-storage-group-e.md) records the approved boundaries. Production startup remains unavailable pending real security and application composition. The enforcement tests use isolated substitutes for authentication, policy, storage and logging.
