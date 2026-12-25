@@ -143,6 +143,8 @@ class DeliveryState:
     counts: Mapping[Metric, int]
     selection_failure: FailureObservation | None = None
     retirement_failure: FailureObservation | None = None
+    attempt_deadline: float | None = None
+    last_outcome_size: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +235,7 @@ class DeliveryCoordinator:
         self._retirements: list[_Retirement] = []
         self._last_failure: FailureObservation | None = None
         self._issues: tuple[DeliveryIssue, ...] = ()
+        self._last_outcome_size = 0
         self._selection_failure: FailureObservation | None = None
         self._retirement_failure: FailureObservation | None = None
         self._counts: Counter[Metric] = Counter()
@@ -251,6 +254,8 @@ class DeliveryCoordinator:
             MappingProxyType({metric: self._counts[metric] for metric in Metric}),
             self._selection_failure,
             self._retirement_failure,
+            attempt.deadline if attempt else None,
+            self._last_outcome_size,
         )
 
     def _problem(
@@ -554,6 +559,7 @@ class DeliveryCoordinator:
                         PersistenceAcknowledgement(record.record_id, PersistenceStatus.LOST),
                     )
         self._issues = tuple(issues)
+        self._last_outcome_size = len(attempt.records)
         self._routine = ()
         if not self._retirements:
             self._attempt = None

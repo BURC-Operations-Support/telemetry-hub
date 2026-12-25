@@ -1,6 +1,6 @@
 # Watchdog work package
 
-[ADR 0012](../adr/0012-watchdog-capability-assessment.md) records D-W1–D-W8. [REL-08](../reliability-invariants.md#rel-08--independent-health-and-diagnostic-uncertainty) governs uncertainty and independence. W-A synchronous assessment and synthetic qualification are accepted. W-B implements autonomous monitoring for independent architectural acceptance. W-C integration remains open.
+[ADR 0012](../adr/0012-watchdog-capability-assessment.md) records D-W1–D-W8. [REL-08](../reliability-invariants.md#rel-08--independent-health-and-diagnostic-uncertainty) governs uncertainty and independence. W-A synchronous assessment and synthetic qualification are accepted. W-B autonomous monitoring is accepted. [W-C logger integration](watchdog-logger-integration.md) completes the available watchdog component scope and has passed component qualification. Independent architectural acceptance and production activation remain separate.
 
 ## W-A contracts
 
@@ -27,9 +27,9 @@ Every W-A synchronous assessment depends on the current evidence. A still-suppor
 
 Age and progress tolerances are explicit non-secret criterion inputs, in seconds. W-A supplies no production defaults and adds no deployment settings. The [acceptance cases](../../tests/test_watchdog.py) use synthetic facts and clocks.
 
-## Provisional capabilities and observation inventory
+## W-A observation inventory
 
-Each row connects an available factual source to a decision W-C should support. The rows define candidate assessment scopes. Operational snapshots may represent different instants. In particular, `WorkerSnapshot` combines independently sampled admission and mailbox observations with last-published coordinator and scheduler views. Poll time cannot timestamp cached facts.
+Each row connects an available factual source to a decision W-C should support. These rows preserve the original candidate assessment scopes. See the [W-C inventory and criteria](watchdog-logger-integration.md) for the implemented logger scopes and remaining dependencies. Operational snapshots may represent different instants. In particular, `WorkerSnapshot` combines independently sampled admission and mailbox observations with last-published coordinator and scheduler views. Poll time cannot timestamp cached facts.
 
 | Candidate and operational decision | Existing owner, acquisition, and semantics | Freshness, external I/O and missing evidence |
 | --- | --- | --- |
@@ -77,6 +77,6 @@ One condition protects the immutable view reference, lifecycle, thread reference
 
 A Python Protocol cannot enforce bounded collaborator execution. A blocked collaborator can delay all later assessments on the single worker. Publication remains accessible and a termination wait may return incomplete. No thread is killed or replaced. The supervised [W-B acceptance cases](../../tests/test_watchdog_monitor.py) cover the stated synthetic interleavings and process cleanup. They do not establish exhaustive concurrency coverage.
 
-## W-C obligations
+## W-C integration
 
-W-C will bind and qualify real providers, build criteria from the approved capability decisions, establish timestamp scope and coherence, and define genuine capability-specific recovery observations. Reuse the available logger snapshots and agree on production budgets, any active probe isolation and deadlines, and actual composition lifecycle before activation. Qualify with real available subsystems and independent failure injection, including real logging failure and availability of the authorized recovery and API observation boundaries. See [external telemetry ingress](../architecture.md#external-telemetry-ingress-and-client-sdk) for application fallback ownership.
+See [Group W-C logger integration](watchdog-logger-integration.md) for actual observations, capability decisions, instrumentation, the safe consumer contract and remaining production and backend obligations.

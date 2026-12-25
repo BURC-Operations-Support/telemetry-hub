@@ -163,6 +163,44 @@ class WatchdogSnapshot:
                 return 0 <= now - entry.assessment.assessed_at <= entry.max_assessment_age
         return False
 
+    def supports_normal_use(self, capability: Capability, *, now: float | None) -> bool:
+        """Check evidence in a fresh view using a trustworthy same-domain monotonic time.
+
+        This is evidence for the capability's declared conditions. It neither
+        authorizes an operation nor guarantees its result. The view can become
+        obsolete before use. Consumers own routing and operation failure handling.
+        Missing publication or source freshness information fails closed.
+        """
+        if (
+            now is None
+            or self.execution_failure is not None
+            or not self.is_current(capability, now=now)
+        ):
+            return False
+        for entry in self.capabilities:
+            if entry.capability != capability:
+                continue
+            assessment = entry.assessment
+            if (
+                assessment is None
+                or assessment.capability != capability
+                or assessment.acquired_at is None
+                or entry.unresolved
+                or entry.assessment_failed
+            ):
+                return False
+            result = assessment.result
+            evidence = result.evidence
+            return (
+                result.state is Availability.AVAILABLE
+                and result.restriction is None
+                and result.gap is None
+                and evidence is not None
+                and evidence.observed_at <= assessment.acquired_at <= assessment.assessed_at
+                and 0 <= now - evidence.observed_at <= evidence.max_age
+            )
+        return False
+
 
 @dataclass(frozen=True, slots=True)
 class ChangeResult:

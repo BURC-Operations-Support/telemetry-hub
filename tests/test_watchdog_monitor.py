@@ -70,5 +70,5 @@ def test_wb15_authority_and_import_boundaries() -> None:
                 for name in modules
                 if name.startswith("telemetryhub")
             )
-        else:
+        elif path != source / "logger_watchdog.py":
             assert all("watchdog_monitor" not in name.split(".") for name in modules)

@@ -1,7 +1,7 @@
 """Synchronous capability assessment. See docs/work-packages/watchdog.md."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from re import fullmatch
 from sys import float_info
@@ -34,6 +34,10 @@ class Reason(StrEnum):
     RETRY_SCHEDULED = "retry_scheduled"
     PROGRESS_NOT_OBSERVED = "progress_not_observed"
     UNEXPECTED_TERMINATION = "unexpected_termination"
+    ADMISSION_HEADROOM = "admission_headroom"
+    PHYSICAL_STORAGE_FULL = "physical_storage_full"
+    COMMITMENT_UNCERTAIN = "commitment_uncertain"
+    OPERATION_PENDING = "operation_pending"
 
 
 class Restriction(StrEnum):
@@ -55,6 +59,19 @@ class Capability:
 
 
 @dataclass(frozen=True, slots=True)
+class EvidenceWindow:
+    """Monotonic lower bound of positive evidence and its inclusive age budget."""
+
+    observed_at: float
+    max_age: float
+
+    def __post_init__(self) -> None:
+        if not _finite(self.observed_at):
+            raise ValueError("Require a finite source evidence time.")
+        _duration(self.max_age)
+
+
+@dataclass(frozen=True, slots=True)
 class AssessmentResult:
     """A decision with safe, bounded evidence codes and no provider-owned references."""
 
@@ -62,6 +79,7 @@ class AssessmentResult:
     reason: Reason
     restriction: Restriction | None = None
     gap: EvidenceGap | None = None
+    evidence: EvidenceWindow | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if (
@@ -69,6 +87,7 @@ class AssessmentResult:
             or type(self.reason) is not Reason
             or (self.restriction is not None and type(self.restriction) is not Restriction)
             or (self.gap is not None and type(self.gap) is not EvidenceGap)
+            or (self.evidence is not None and type(self.evidence) is not EvidenceWindow)
         ):
             raise ValueError("Use declared assessment evidence codes.")
         if (self.state is Availability.DEGRADED) != (self.restriction is not None):

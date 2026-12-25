@@ -61,6 +61,8 @@ class AdmissionSnapshot:
     pending: int
     routine_pending: int
     capacity_rejections: int
+    important_free: int | None = None
+    routine_free: int | None = None
 
 
 class VolatileAdmission:
@@ -142,8 +144,13 @@ class VolatileAdmission:
     def snapshot(self) -> AdmissionSnapshot:
         """Read occupancy and capacity refusal counts under the admission lock."""
         with self._lock:
+            free = self._capacity - len(self._entries)
             return AdmissionSnapshot(
-                len(self._entries), self._routine_pending, self._capacity_rejections
+                len(self._entries),
+                self._routine_pending,
+                self._capacity_rejections,
+                free,
+                min(free, self._routine_limit - self._routine_pending),
             )
 
 

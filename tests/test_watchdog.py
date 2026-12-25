@@ -392,5 +392,5 @@ def test_wa12_dependency_and_activation_boundaries() -> None:
                 "sys",
                 "typing",
             }
-        elif path != source / "watchdog_monitor.py":
+        elif path not in (source / "watchdog_monitor.py", source / "logger_watchdog.py"):
             assert all("watchdog" not in name.split(".") for name in imports)

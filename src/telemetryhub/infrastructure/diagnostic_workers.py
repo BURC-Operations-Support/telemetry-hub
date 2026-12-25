@@ -3,11 +3,13 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, replace
+from math import isfinite
 from queue import Empty, Full, Queue
 from random import random
 from threading import TIMEOUT_MAX, Event, Lock, Thread
 from time import monotonic
 from typing import Literal
+from uuid import UUID
 
 from telemetryhub.config import DiagnosticDeliveryConfig
 from telemetryhub.diagnostic_delivery import (
@@ -18,7 +20,7 @@ from telemetryhub.diagnostic_delivery import (
     validate_delivery_deadline,
 )
 from telemetryhub.diagnostic_journal import DiagnosticJournal, JournalError, JournalFailure
-from telemetryhub.infrastructure.diagnostic_admission import VolatileAdmission
+from telemetryhub.infrastructure.diagnostic_admission import AdmissionSnapshot, VolatileAdmission
 from telemetryhub.infrastructure.diagnostic_delivery import (
     DeliveryCoordinator,
     DeliveryState,
@@ -60,6 +62,16 @@ class TerminationResult:
 
 
 @dataclass(frozen=True, slots=True)
+class DeliveryProgress:
+    """Latest verified progress and timing of the last matched destination outcome."""
+
+    retained_at: float | None = None
+    confirmed_since: float | None = None
+    retired_at: float | None = None
+    destination_outcome_since: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class WorkerSnapshot:
     """Immutable safe observations. Queues and admission are sampled independently.
 
@@ -80,6 +92,8 @@ class WorkerSnapshot:
     admission_pending: int
     attempt_reliability: Reliability | None
     schedule: ScheduleState | None = None
+    admission: AdmissionSnapshot | None = None
+    progress: DeliveryProgress = DeliveryProgress()
 
     @property
     def unresolved_volatile(self) -> bool:
@@ -156,6 +170,8 @@ class DeliveryWorkers:
         self._request_failures = 0
         self._outcome_failures = 0
         self._attempt_reliability: Reliability | None = None
+        self._progress = DeliveryProgress()
+        self._executing_attempt: tuple[UUID, float | None] | None = None
 
         # These references retain unresolved bounded ownership after worker
         # exit. Only their owning worker accesses them after start.
@@ -279,7 +295,7 @@ class DeliveryWorkers:
 
     def state(self) -> WorkerSnapshot:
         """Copy bounded observations without touching owner-local resources."""
-        admission_pending = self._admission.snapshot().pending
+        admission = self._admission.snapshot()
         with self._lock:
             return WorkerSnapshot(
                 self._started,
@@ -292,9 +308,11 @@ class DeliveryWorkers:
                 self._request_blocked,
                 self._outcome_blocked,
                 (self._request_failures, self._outcome_failures),
-                admission_pending,
+                admission.pending,
                 self._attempt_reliability,
                 self._schedule_view,
+                admission,
+                self._progress,
             )
 
     def _borrow_journal(self) -> DiagnosticJournal:
@@ -350,9 +368,38 @@ class DeliveryWorkers:
         with self._lock:
             self._workers[role] = replace(self._workers[role], running=True)
 
-    def _publish_view(self, reliability: Reliability | None = None) -> DeliveryState:
+    def _observation_time(self) -> float | None:
+        """Optional instrumentation must preserve existing owner operation results."""
+        try:
+            now = self._clock()
+            return float(now) if type(now) in (int, float) and isfinite(now) else None
+        except Exception:
+            return None
+
+    def _publish_view(
+        self, reliability: Reliability | None = None, *, resolved_attempt: UUID | None = None
+    ) -> DeliveryState:
         view = self._coordinator.state()
+        # This method and changes to the coordinator view have one writer.
+        before = self._view.counts
+        retained = view.counts[Metric.JOURNAL_CONFIRMED] > before[Metric.JOURNAL_CONFIRMED]
+        retired = view.counts[Metric.RETIRED] > before[Metric.RETIRED]
+        confirmed = view.counts[Metric.DOWNSTREAM_CONFIRMED] > before[Metric.DOWNSTREAM_CONFIRMED]
+        observed_at = self._observation_time() if retained or retired else None
         with self._lock:
+            if retained or retired or resolved_attempt is not None:
+                executed = self._executing_attempt
+                outcome_since = (
+                    executed[1] if executed and executed[0] == resolved_attempt else None
+                )
+                self._progress = DeliveryProgress(
+                    observed_at if retained else self._progress.retained_at,
+                    outcome_since if confirmed else self._progress.confirmed_since,
+                    observed_at if retired else self._progress.retired_at,
+                    outcome_since
+                    if resolved_attempt is not None
+                    else self._progress.destination_outcome_since,
+                )
             self._view = view
             if view.attempt_id is None:
                 self._attempt_reliability = None
@@ -407,8 +454,9 @@ class DeliveryWorkers:
         self._destination_ready.set()
         before = self._coordinator.state()
         self._coordinator.apply_outcome(outcome, defer_retirement=defer_retirement)
-        self._publish_view()
-        return outcome.attempt_id == before.attempt_id and not before.retirement_pending
+        matched = outcome.attempt_id == before.attempt_id and not before.retirement_pending
+        self._publish_view(resolved_attempt=outcome.attempt_id if matched else None)
+        return matched
 
     def _reopen_journal(self, resources: ExitStack) -> JournalFailure | None:
         self._journal = None
@@ -426,6 +474,9 @@ class DeliveryWorkers:
             return exc.failure
         except Exception:
             return JournalFailure.UNAVAILABLE
+        with self._lock:
+            # Reopening is resource acquisition, not proof of restored retention or retirement.
+            self._progress = replace(self._progress, retained_at=None, retired_at=None)
         return None
 
     def _scheduled_epoch(
@@ -645,6 +696,9 @@ class DeliveryWorkers:
                     except Empty:
                         continue
                 self._journal_ready.set()
+                started_at = self._observation_time()
+                with self._lock:
+                    self._executing_attempt = (request.attempt_id, started_at)
                 outcome = executor.execute(request)
                 # This owner knows the call returned for this request. A wrong
                 # adapter identity is malformed completion, never proof for

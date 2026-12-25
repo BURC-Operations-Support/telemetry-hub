@@ -57,6 +57,8 @@ class ScheduleState:
     capacity_waiting: bool
     journal_degraded: str | None
     destination_degraded: bool
+    journal_unsafe: bool = False
+    journal_reopen_required: bool = False
 
 
 @dataclass(slots=True)
@@ -95,6 +97,8 @@ class DeliverySchedule:
             self.capacity_waiting,
             self.journal_degraded,
             self.destination_degraded,
+            self.journal_unsafe,
+            self.reopen_needed,
         )
 
     def eligible(self, operation: str, *, retry_due: bool) -> bool:
