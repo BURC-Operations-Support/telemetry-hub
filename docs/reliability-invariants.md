@@ -46,9 +46,9 @@ Logical record-count and payload-byte limits are distinct from a physical alloca
 
 ## REL-08 — Independent health and diagnostic uncertainty
 
-The watchdog independently evaluates subsystem health and progress. It must detect absence of expected observations and use sources beyond persisted operational logs. Support future subsystem-specific probes through dependency-inverted interfaces. Distinguish directly observed facts, inferred failure conditions, confirmed diagnoses, and unknown or insufficiently observable conditions. Present root cause as confirmed only when evidence supports it.
+One logical watchdog per application instance pulls facts from subsystem owners and independently assesses declared capabilities. Assessment must remain accessible during diagnostic failure. Distinguish observed facts, inferred conditions and confirmed diagnoses from unknown or insufficiently observable conditions. Treat missing, invalid, stale or contradictory evidence according to the decisions it can support. Use monotonic time and distinguish acquisition time from source evidence time. The [watchdog work package](work-packages/watchdog.md) defines the capability states and assessment contracts under [ADR 0012](adr/0012-watchdog-capability-assessment.md).
 
-The watchdog should be able to assess relevant diagnostic infrastructure health. Illustrative signals include backlog size, arrival and delivery rates, oldest outstanding record age, consecutive failures, storage utilization and time since successful durable persistence. Probe design, thresholds, state vocabulary and diagnosis algorithms remain open. The watchdog reports observations and assessments and leaves selection and execution of repairs to the appropriate boundaries.
+Preserve independently safe capabilities during dependency failure and retain recoverable work within configured resources. Require positive, capability-specific evidence for restoration. The watchdog has no corrective authority.
 
 ## REL-09 — Authorized recovery and external supervision
 
