@@ -3,3 +3,12 @@ postgres:
   # Set host and database here or via POSTGRES_HOST and POSTGRES_DB.
   port: 5432
   connect_timeout: 5
+
+# Provisional scheduling example for local development. These seconds are not
+# production-tuned. Composition must explicitly supply the loaded policy.
+diagnostic_delivery:
+  important_weight: 4
+  journal_retry: {initial: 1, maximum: 30, jitter: 0.25}
+  destination_retry: {initial: 2, maximum: 60, jitter: 0.5}
+  dispatch_interval: 0
+  attempt_timeout: 5

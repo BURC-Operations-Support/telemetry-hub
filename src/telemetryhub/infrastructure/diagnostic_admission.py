@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, replace
 from enum import Enum
-from threading import Condition, Lock
+from threading import Condition, Event, Lock
 from typing import Protocol
 from uuid import UUID
 
@@ -61,6 +61,8 @@ class AdmissionSnapshot:
     pending: int
     routine_pending: int
     capacity_rejections: int
+    important_free: int | None = None
+    routine_free: int | None = None
 
 
 class VolatileAdmission:
@@ -70,6 +72,7 @@ class VolatileAdmission:
     At least one slot must be protected from routine records. Important entries
     may use any remaining slot. A short lock guards the queue and counters.
     There are no worker threads, callbacks, sink operations or waits for space.
+    A separate event wakes the sole consumer after successful admission.
     """
 
     def __init__(self, *, capacity: int, important_reserve: int) -> None:
@@ -85,6 +88,16 @@ class VolatileAdmission:
         self._routine_pending = 0
         self._capacity_rejections = 0
         self._lock = Lock()
+        self._consumer_ready = Event()
+
+    @property
+    def consumer_ready(self) -> Event:
+        """Wake hint for the sole concurrent consumer of this admission instance.
+
+        The consumer clears before inspecting work. Producers signal only
+        after ownership is stored and the admission lock has been released.
+        """
+        return self._consumer_ready
 
     def admit(self, entry: PendingDiagnostic) -> AdmissionOutcome:
         """Transfer ownership without eviction, or count and report capacity refusal."""
@@ -100,26 +113,44 @@ class VolatileAdmission:
                 return AdmissionOutcome.REJECTED
             self._entries.append(entry)
             self._routine_pending += routine
-            return AdmissionOutcome.ACCEPTED
+        self._consumer_ready.set()
+        return AdmissionOutcome.ACCEPTED
 
-    def take(self) -> PendingDiagnostic | None:
-        """Transfer the next entry to the caller, freeing its slot immediately.
+    def take(self, *, reliability: Reliability | None = None) -> PendingDiagnostic | None:
+        """Transfer the next overall or next matching entry without waiting.
 
-        A successful take is a handoff, not a persistence acknowledgement.
-        The consumer owns the removed entry and must bound its own in-flight work.
+        Filtering preserves FIFO within each class and leaves the other class
+        queued. Selection is bounded by configured capacity under the existing
+        lock and creates no work outside admission. A take frees a slot and
+        transfers responsibility, without acknowledging persistence.
         """
+        if reliability is not None and type(reliability) is not Reliability:
+            raise ValueError("Invalid dequeue reliability class.")
         with self._lock:
-            if not self._entries:
-                return None
-            entry = self._entries.popleft()
+            if reliability is None:
+                if not self._entries:
+                    return None
+                entry = self._entries.popleft()
+            else:
+                for index, entry in enumerate(self._entries):
+                    if entry.record.reliability is reliability:
+                        del self._entries[index]
+                        break
+                else:
+                    return None
             self._routine_pending -= entry.record.reliability is Reliability.ROUTINE
             return entry
 
     def snapshot(self) -> AdmissionSnapshot:
         """Read occupancy and capacity refusal counts under the admission lock."""
         with self._lock:
+            free = self._capacity - len(self._entries)
             return AdmissionSnapshot(
-                len(self._entries), self._routine_pending, self._capacity_rejections
+                len(self._entries),
+                self._routine_pending,
+                self._capacity_rejections,
+                free,
+                min(free, self._routine_limit - self._routine_pending),
             )
 
 

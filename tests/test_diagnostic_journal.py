@@ -262,6 +262,7 @@ def test_lb05_lb06_atomicity_duplicates_and_conflicts(tmp_path: Path) -> None:
         with pytest.raises(JournalError) as error:
             journal.retain_batch([initial, attempted])
         assert error.value.failure is JournalFailure.CAPACITY
+        assert error.value.capacity_limits == ("record_count",)
         assert journal.inspect(attempted.record_id) is None
     with SQLiteDiagnosticJournal.reopen(expected) as journal:
         assert journal.retain(initial).journal_committed
@@ -461,6 +462,7 @@ def test_lb13_byte_capacity_and_actual_sqlite_page_refusal(tmp_path: Path) -> No
         with pytest.raises(JournalError) as error:
             journal.retain(other)
         assert error.value.failure is JournalFailure.CAPACITY
+        assert error.value.capacity_limits == ("payload_bytes",)
         assert journal.usage() == JournalUsage(1, len(encode(initial)))
     with SQLiteDiagnosticJournal.reopen(expected) as journal:
         assert journal.usage() == JournalUsage(1, len(encode(initial)))
@@ -471,7 +473,8 @@ def test_lb13_byte_capacity_and_actual_sqlite_page_refusal(tmp_path: Path) -> No
         journal._db.execute(f"PRAGMA max_page_count={pages}")
         with pytest.raises(JournalError) as error:
             journal.retain(replace(other, message="x" * 70_000))
-        assert error.value.failure is JournalFailure.CAPACITY
+        assert error.value.failure is JournalFailure.STORAGE_FULL
+        assert error.value.capacity_limits == ()
         assert journal.usage() == JournalUsage(1, len(encode(initial)))
     with SQLiteDiagnosticJournal.reopen(expected) as journal:
         assert journal.pending(limit=4)[0].record == initial

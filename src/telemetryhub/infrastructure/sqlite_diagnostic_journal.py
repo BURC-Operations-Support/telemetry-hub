@@ -16,7 +16,13 @@ from telemetryhub.config import (
     DiagnosticJournalConfig,
     validate_diagnostic_journal_config,
 )
-from telemetryhub.diagnostic_journal import JournalEntry, JournalError, JournalFailure, JournalUsage
+from telemetryhub.diagnostic_journal import (
+    JournalCapacityLimit,
+    JournalEntry,
+    JournalError,
+    JournalFailure,
+    JournalUsage,
+)
 from telemetryhub.infrastructure.diagnostic_format import FORMAT_VERSION, decode, encode
 from telemetryhub.operational_logging import (
     PersistenceAcknowledgement,
@@ -49,8 +55,10 @@ def _sqlite_failure(exc: sqlite3.Error) -> JournalFailure:
     code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
     if code in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_SCHEMA):
         return JournalFailure.STRUCTURAL
-    if code in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_TOOBIG):
-        return JournalFailure.CAPACITY
+    if code == sqlite3.SQLITE_FULL:
+        return JournalFailure.STORAGE_FULL
+    if code == sqlite3.SQLITE_TOOBIG:
+        return JournalFailure.RECORD_TOO_LARGE
     return JournalFailure.UNAVAILABLE
 
 
@@ -259,7 +267,11 @@ class SQLiteDiagnosticJournal:
 
     def _require_open(self) -> None:
         if not self._usable:
-            raise JournalError(JournalFailure.UNAVAILABLE)
+            # A closed resource is unavailable. A live invalidated handle
+            # cannot establish transaction state until the owner reopens it.
+            raise JournalError(
+                JournalFailure.UNAVAILABLE if self._fd is None else JournalFailure.UNCERTAIN
+            )
 
     @contextmanager
     def _read(self) -> Iterator[None]:
@@ -272,13 +284,15 @@ class SQLiteDiagnosticJournal:
                 self._usable = False
             raise JournalError(failure) from None
 
-    def _rollback(self) -> None:
+    def _rollback(self) -> bool:
         try:
             # SQLite may automatically roll back e.g. SQLITE_FULL.
             if self._db.in_transaction:
                 self._db.execute("ROLLBACK")
         except sqlite3.Error:
             self._usable = False
+            return False
+        return True
 
     def _commit(self) -> None:
         self._db.execute("COMMIT")
@@ -289,6 +303,15 @@ class SQLiteDiagnosticJournal:
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 yield
+            except Exception as exc:
+                if not self._rollback() and not (
+                    isinstance(exc, sqlite3.Error)
+                    and _sqlite_failure(exc) is JournalFailure.STRUCTURAL
+                ):
+                    # Preserve uncertain commitment and require owner-local
+                    # reopening rather than retrying an unusable handle.
+                    raise JournalError(JournalFailure.UNCERTAIN) from None
+                raise
             except BaseException:
                 self._rollback()
                 raise
@@ -365,11 +388,18 @@ class SQLiteDiagnosticJournal:
                 raise JournalError(JournalFailure.CONFLICT, record.record_id)
             return usage
         updated = JournalUsage(usage.pending + 1, usage.payload_bytes + len(payload))
-        if (
-            updated.pending > self._config.max_records
-            or updated.payload_bytes > self._config.max_payload_bytes
-        ):
-            raise JournalError(JournalFailure.CAPACITY, record.record_id)
+        records_full = updated.pending > self._config.max_records
+        bytes_full = updated.payload_bytes > self._config.max_payload_bytes
+        if records_full or bytes_full:
+            limits = tuple(
+                limit
+                for limit, exceeded in (
+                    (JournalCapacityLimit.RECORD_COUNT, records_full),
+                    (JournalCapacityLimit.PAYLOAD_BYTES, bytes_full),
+                )
+                if exceeded
+            )
+            raise JournalError(JournalFailure.CAPACITY, record.record_id, capacity_limits=limits)
         self._db.execute(
             "INSERT INTO pending(record_id,version,payload,digest) VALUES (?, ?, ?, ?)",
             (str(record.record_id), FORMAT_VERSION, payload, sha256(payload).digest()),

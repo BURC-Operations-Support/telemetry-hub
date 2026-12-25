@@ -60,6 +60,16 @@ A bounded transaction uses `BEGIN IMMEDIATE` and commits pending records and cou
 
 Record-count and serialized byte limits govern admission of additional records. Reopen checks the stored counters against actual row counts and payload lengths. Reducing either limit below existing occupancy leaves a valid journal accessible with degraded admission. Compare `usage()` with the configured limits to observe this condition. Inspection, bounded enumeration, reconciliation, exact idempotent repeats and retirement with matching downstream evidence remain available. The journal preserves unconfirmed records. Each addition must still fit both configured limits, and a batch that exceeds either limit rolls back in full. Normal admission resumes as verified retirement reclaims sufficient capacity. These logical limits do not impose a filesystem quota or cap the transient memory used while preparing a large record. SQLite's indexes, allocated pages and WAL files require additional space. The initial journal leaves SQLite’s normal reuse and checkpoint behavior in place. Production physical sizing, checkpoint policy and quota handling remain open.
 
+
+## Failure classification and connection recovery
+
+- `CAPACITY` is reserved for configured pending-record count or payload-byte refusal. `capacity_limits` identifies the dimensions exceeded by the rejected addition. Both use the established atomic capacity-waiting and retirement recovery policy.
+- `STORAGE_FULL` is SQLite allocation refusal, including a controlled page limit. A usable, successfully rolled-back handle can retry on the independent journal backoff. This condition does not prove that the staging batch exceeds configured limits.
+- `RECORD_TOO_LARGE` identifies a permanent SQLite `SQLITE_TOOBIG` representation refusal. `INVALID` continues to cover unsupported operation or malformed inputs. Automatic retries do not repair these conditions. Structural corruption or resource identity mismatch remain sticky unsafe conditions.
+- Failed rollback or an interrupted commit invalidates the open handle. `UNCERTAIN` preserves the unknown transaction outcome. The journal coordinator closes that handle and reopens the same configured resource under its existing backoff. It verifies resource identity and reconciles the exact record before replay. Temporary reopen failure continues the retry discipline. Ordinary usable-connection refusal requires no reopen. The correction does not create a replacement resource or reclaim unconfirmed records.
+
+Verified retirement, existing durability facts and producer isolation survive these paths. See [L-C4 component qualification](diagnostic-delivery-group-lc.md#l-c4-component-qualification).
+
 ## Evidence and controlled handoff
 
 Taking an L-A entry transfers responsibility and frees its volatile slot. A controlled consumer explicitly calls `journal.retain(entry.record)` and publishes the returned evidence if the entry requested it. Never publish it before the journal returns. On failure or uncertainty the caller remains responsible for the prepared record, even when its volatile slot is free. Timing out a receipt does not cancel it. L-B proves the handoff manually in tests and leaves autonomous retry, scheduling and delivery to L-C.

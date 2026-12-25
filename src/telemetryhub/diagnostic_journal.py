@@ -18,7 +18,9 @@ class JournalFailure(StrEnum):
 
     INVALID = "invalid"
     INELIGIBLE = "ineligible"
-    CAPACITY = "capacity"
+    CAPACITY = "capacity"  # Configured pending-record or payload-byte limit.
+    STORAGE_FULL = "storage_full"  # Physical SQLite allocation refusal.
+    RECORD_TOO_LARGE = "record_too_large"  # SQLite representation limit.
     CONFLICT = "conflict"
     RECORD_INTEGRITY = "record_integrity"
     STRUCTURAL = "structural"
@@ -30,16 +32,30 @@ class JournalFailure(StrEnum):
     MISSING = "missing"
 
 
+class JournalCapacityLimit(StrEnum):
+    """Configured dimensions that rejected a logical admission."""
+
+    RECORD_COUNT = "record_count"
+    PAYLOAD_BYTES = "payload_bytes"
+
+
 class JournalError(RuntimeError):
     """Expose failure class and an affected record identity when safely known.
 
     Messages contain no paths, payloads, SQL diagnostics or original exceptions.
     """
 
-    def __init__(self, failure: JournalFailure, record_id: UUID | None = None) -> None:
+    def __init__(
+        self,
+        failure: JournalFailure,
+        record_id: UUID | None = None,
+        *,
+        capacity_limits: tuple[JournalCapacityLimit, ...] = (),
+    ) -> None:
         super().__init__(failure.value)
         self.failure = failure
         self.record_id = record_id
+        self.capacity_limits = capacity_limits
 
 
 @dataclass(frozen=True, slots=True)

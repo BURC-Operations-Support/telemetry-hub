@@ -1,6 +1,7 @@
 import os
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from uuid import UUID
 
@@ -42,9 +43,48 @@ class DiagnosticJournalConfig:
 
 
 @dataclass(frozen=True)
+class DiagnosticRetryConfig:
+    """Explicit retry delays and additive jitter bounds in seconds."""
+
+    initial: float
+    maximum: float
+    jitter: float
+
+    def __post_init__(self) -> None:
+        initial = _delivery_seconds(self.initial, "retry.initial", positive=True)
+        maximum = _delivery_seconds(self.maximum, "retry.maximum", positive=True)
+        _delivery_seconds(self.jitter, "retry.jitter")
+        if initial > maximum:
+            raise ConfigError("Diagnostic retry initial delay must not exceed maximum.")
+
+
+@dataclass(frozen=True)
+class DiagnosticDeliveryConfig:
+    """Non-secret opt-in scheduler policy. Only the provisional weight has a default."""
+
+    journal_retry: DiagnosticRetryConfig
+    destination_retry: DiagnosticRetryConfig
+    dispatch_interval: float
+    attempt_timeout: float
+    important_weight: int = 4
+
+    def __post_init__(self) -> None:
+        if type(self.important_weight) is not int or self.important_weight < 1:
+            raise ConfigError("diagnostic_delivery.important_weight must be a positive integer.")
+        _delivery_seconds(self.dispatch_interval, "dispatch_interval")
+        _delivery_seconds(self.attempt_timeout, "attempt_timeout", positive=True)
+        if not all(
+            type(retry) is DiagnosticRetryConfig
+            for retry in (self.journal_retry, self.destination_retry)
+        ):
+            raise ConfigError("Diagnostic delivery requires explicit retry configurations.")
+
+
+@dataclass(frozen=True)
 class AppConfig:
     postgres: PostgresConfig
     diagnostic_journal: DiagnosticJournalConfig | None = None
+    diagnostic_delivery: DiagnosticDeliveryConfig | None = None
 
 
 class _ConfigLoader(yaml.SafeLoader):
@@ -82,9 +122,9 @@ def _read_yaml(path: str | Path) -> Mapping[str, object]:
 
     if not isinstance(root, dict):
         raise ConfigError("Configuration YAML must contain a mapping at the root.")
-    if root.keys() - {"postgres", "diagnostic_journal"}:
+    if root.keys() - {"postgres", "diagnostic_journal", "diagnostic_delivery"}:
         raise ConfigError(
-            "Unknown configuration section. Supported sections: postgres, diagnostic_journal."
+            "Unknown configuration section. Supported sections: postgres, diagnostic_journal, diagnostic_delivery."
         )
     postgres = root.get("postgres", {})
     if not isinstance(postgres, dict):
@@ -166,6 +206,9 @@ def load_config(
             ),
         ),
         diagnostic_journal=journal,
+        diagnostic_delivery=(
+            _delivery_config(root["diagnostic_delivery"]) if "diagnostic_delivery" in root else None
+        ),
     )
 
 
@@ -228,3 +271,38 @@ def validate_diagnostic_journal_config(config: DiagnosticJournalConfig) -> None:
         type(config.expected_identity) is not UUID or config.expected_identity.version != 4
     ):
         raise ConfigError("diagnostic_journal.expected_identity must be a UUIDv4.")
+
+
+def _delivery_seconds(value: object, field: str, *, positive: bool = False) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            if isfinite(value) and (value > 0 if positive else value >= 0):
+                return float(value)
+        except OverflowError:
+            pass
+    raise ConfigError(
+        f"diagnostic_delivery.{field} requires finite {'positive' if positive else 'nonnegative'} seconds."
+    )
+
+
+def _retry_config(section: object) -> DiagnosticRetryConfig:
+    if not isinstance(section, dict) or section.keys() != {"initial", "maximum", "jitter"}:
+        raise ConfigError("Diagnostic retry requires initial, maximum and jitter fields.")
+    return DiagnosticRetryConfig(section["initial"], section["maximum"], section["jitter"])
+
+
+def _delivery_config(section: object) -> DiagnosticDeliveryConfig:
+    required = {"journal_retry", "destination_retry", "dispatch_interval", "attempt_timeout"}
+    if (
+        not isinstance(section, dict)
+        or not required <= section.keys()
+        or section.keys() - (required | {"important_weight"})
+    ):
+        raise ConfigError("Invalid diagnostic_delivery fields.")
+    return DiagnosticDeliveryConfig(
+        journal_retry=_retry_config(section["journal_retry"]),
+        destination_retry=_retry_config(section["destination_retry"]),
+        dispatch_interval=section["dispatch_interval"],
+        attempt_timeout=section["attempt_timeout"],
+        important_weight=section.get("important_weight", 4),
+    )

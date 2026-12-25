@@ -110,7 +110,7 @@ These responsibilities can share a process, executable, container or host where 
 | Operational logger | Records structured observations, diagnostics, exceptions and internal activity. Health assessment belongs to the watchdog, corrective action to policy and execution, and authoritative lineage to transaction provenance. |
 | Diagnostic journal | Retains designated reliable diagnostics independently in nonvolatile storage while downstream confirmation is pending. The journal maintains integrity and bounded retention without interpreting record meaning. |
 | Delivery and reconciliation service | Transfers records to configured destinations, handles acknowledgements, retries, backlog and reconciliation, and preserves record identity and meaning. |
-| Watchdog | Observes subsystem activity and independently evaluates health, degradation and progress. Detects missing observations and reports assessments and transitions. It requires sources beyond persisted logs and leaves subsystem-specific repairs to the recovery executor. |
+| Watchdog | Pulls subsystem-owned facts and assesses declared capabilities independently of diagnostic persistence. [ADR 0012](adr/0012-watchdog-capability-assessment.md) defines its interpretation and authority boundaries. |
 | Recovery policy | Selects appropriate corrective actions from health observations, diagnosed conditions and approved operating policies. |
 | Recovery executor | Performs approved corrective actions through explicitly defined interfaces within granted authority. |
 | External supervisor | Observes and supervises from outside the Telemetry Hub application process, including when the internal watchdog or process is disabled. |
@@ -123,7 +123,7 @@ The diagram is conceptual. Its arrows describe information and action flows, not
 
 ```mermaid
 flowchart LR
-    Subsystems["Subsystems"] -->|"activity and independent probes"| Watchdog["Watchdog"]
+    Subsystems["Subsystems"] -->|"facts on watchdog request"| Watchdog["Watchdog"]
     Subsystems -->|"operational observations"| Logger["Operational logger"]
     Watchdog -->|"assessments and transitions"| Policy["Recovery policy"]
     Policy -->|"authorized actions"| Executor["Recovery executor"]
@@ -145,11 +145,21 @@ Systemd, Docker Compose restart mechanisms and other supervisors are illustrativ
 
 ### Independent diagnostic journal
 
-[ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Downstream delivery and reconciliation, production wiring and deployment qualification remain separate work.
+[ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Diagnostic delivery builds on this journal through a separate consumer boundary. Production wiring and deployment qualification remain separate work.
+
+### Diagnostic delivery and reconciliation
+
+[ADR 0011](adr/0011-diagnostic-delivery.md) approves separate L-C1–L-C4 work packages. [L-C1](work-packages/diagnostic-delivery-group-lc.md) supplies synchronous coordinator operations and a separate injected destination executor. L-C2 composes the two exclusive owners using bounded immutable mailboxes and explicit lifecycle control. L-C3 schedules bounded epochs, independent retry, weighted dispatch, pacing and capacity recovery over those owners. L-C4 closes physical SQLite storage retry and invalidated journal recovery gaps. Component qualification covers controlled process interruption, idempotent restart replay, retirement and combined failures with independent synthetic persistence. Production adapters and composition, deployment policy, hardware durability, watchdog and recovery remain separate.
+
+### Watchdog
+
+[Group W-A](work-packages/watchdog.md) provides accepted synchronous capability assessment for injected local observations. [Group W-B](work-packages/watchdog.md#w-b-autonomous-monitoring) adds a single explicit-lifecycle worker, independently readable assessment publication and bounded change notification. [Group W-C](work-packages/watchdog-logger-integration.md) integrates passive component observations for the operational logger. Production activation and integration of future persistence backends remain separate.
 
 ## External telemetry ingress and client SDK
 
-Future external API ingestion may need a separately specified durable spool. Distinguish received, durably accepted and authoritatively committed requests. Preserve request identity and idempotence, bounded backpressure, explicit failures, and authentication, authorization and request context relevant to accepted operations. Durably accepted means all information necessary to recover that request is appropriately retained. Streaming and separate payload retention may be needed for images, video, ROS bags and bulk telemetry. Consider transaction manifests, payload storage, relational metadata and blob publication together. The architect owns cross-store publication and authoritative transaction semantics. These payloads stay outside the diagnostic journal.
+Future external API ingestion requires a separately specified durable ingress spool for graceful degradation. If the watchdog assesses PostgreSQL authoritative persistence as unavailable, the API can route eligible incoming work to the spool under its own policy. The API owns authentication, authorization and request identity alongside admission, routing, acknowledgement, fallback and reconciliation of actual operation outcomes. Authorized recovery can act independently. After the watchdog observes genuine restoration evidence, the API can resume appropriate authoritative persistence and drain retained work. The API owns admission, routing, acknowledgements and fallback. It must handle actual failures and uncertain commits even after an AVAILABLE assessment. UNKNOWN or stale results, unresolved consequential failures and an unavailable watchdog require conservative fallback or bounded verification under the API’s own policy. Resume use of an affected capability on genuine supporting evidence.
+
+The spool must provide substantial configurable but bounded retention and support eventual authoritative persistence and reconciliation, including large telemetry payloads. Storage technology remains open. Distinguish received, durably accepted and authoritatively committed requests. Preserve request identity and idempotence, bounded backpressure, explicit failures, and authentication, authorization and request context relevant to accepted operations. Durably accepted means all information necessary to recover that request is appropriately retained. Streaming and separate payload retention may be needed for images, video, ROS bags and bulk telemetry. Consider transaction manifests, payload storage, relational metadata and blob publication together. The architect owns cross-store publication and authoritative transaction semantics. These payloads stay outside the diagnostic journal.
 
 A server-side spool can protect only telemetry the server received. Robot-side persistent buffering remains optional future work. The future BURC Telemetry Client SDK is an independently versioned Python library, initially for lightweight direct submission with explicit bounded timeouts and accurate acknowledgements. Base operation requires no local persistent buffer, hidden worker or uncontrolled retry. Dependency-inverted recording and optional buffered implementations are candidates for later design. Launchpad may integrate through optional dependencies and documented examples. Robot-side Python compatibility remains a separate decision. Group L-B does not implement ingress or SDK capabilities.
 
