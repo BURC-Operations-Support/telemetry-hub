@@ -36,9 +36,13 @@ Use at-least-once transport with idempotent downstream persistence. Preserve ide
 
 A subsystem retaining, transporting or persisting operational diagnostics must be able to communicate its own failures independently of the success of that same diagnostic pathway. Journal, delivery coordinator, destination executor and persistence adapters use bounded, confidentiality-safe observations without recursive diagnostic submission. See [D-LC10](adr/0011-diagnostic-delivery.md).
 
+The journal owner must invalidate a connection whose rollback or commit outcome cannot be established, reopen the same verified resource, and reconcile exact retained content before retrying affected identities. Confirmation must remain distinguishable from retirement throughout recovery.
+
 ## REL-07 — Capacity and controlled degradation
 
 Finite storage cannot retain an unbounded stream throughout an arbitrarily long destination outage without eventually rejecting records, blocking producers or terminating operations. Bound volatile and persistent capacity, differentiate routine and important observations, and reserve or otherwise protect capacity for designated important observations. Make admission failures explicit and observable. Make suppression, rejection and loss observable where resources permit. Degrade in a controlled manner and recover when conditions permit. Numeric limits, deadlines and service budgets require representative workloads and hardware characterization. This constraint does not authorize unrestricted producer waiting.
+
+Logical record-count and payload-byte limits are distinct from a physical allocation refusal. Only configured logical refusal can establish that a staged batch exceeds configured empty-journal capacity. Retry recoverable storage exhaustion without evicting records or changing limits.
 
 ## REL-08 — Independent health and diagnostic uncertainty
 

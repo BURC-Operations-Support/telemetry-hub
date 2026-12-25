@@ -17,7 +17,12 @@ from telemetryhub.diagnostic_delivery import (
     RecordOutcome,
     validate_delivery_deadline,
 )
-from telemetryhub.diagnostic_journal import DiagnosticJournal, JournalError, JournalFailure
+from telemetryhub.diagnostic_journal import (
+    DiagnosticJournal,
+    JournalCapacityLimit,
+    JournalError,
+    JournalFailure,
+)
 from telemetryhub.infrastructure.diagnostic_admission import PendingDiagnostic, VolatileAdmission
 from telemetryhub.operational_logging import (
     FrozenJSONValue,
@@ -83,6 +88,10 @@ class DestinationExecutor:
             or (outcome.failure is not None and type(outcome.failure) is not ExecutionFailure)
         ):
             return DeliveryOutcome(request.attempt_id, failure=ExecutionFailure.MALFORMED)
+        # DEADLINE is reserved for an executor check before invocation. An
+        # adapter reporting timeout after invocation cannot prove noncommit.
+        if outcome.failure is ExecutionFailure.DEADLINE:
+            return DeliveryOutcome(request.attempt_id, failure=ExecutionFailure.UNAVAILABLE)
         return outcome
 
 
@@ -109,6 +118,7 @@ class FailureObservation:
     operation: str
     category: str
     record_id: UUID | None = None
+    capacity_limits: tuple[JournalCapacityLimit, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +141,8 @@ class DeliveryState:
     last_failure: FailureObservation | None
     issues: tuple[DeliveryIssue, ...]
     counts: Mapping[Metric, int]
+    selection_failure: FailureObservation | None = None
+    retirement_failure: FailureObservation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +233,8 @@ class DeliveryCoordinator:
         self._retirements: list[_Retirement] = []
         self._last_failure: FailureObservation | None = None
         self._issues: tuple[DeliveryIssue, ...] = ()
+        self._selection_failure: FailureObservation | None = None
+        self._retirement_failure: FailureObservation | None = None
         self._counts: Counter[Metric] = Counter()
 
     def state(self) -> DeliveryState:
@@ -235,19 +249,29 @@ class DeliveryCoordinator:
             self._last_failure,
             self._issues,
             MappingProxyType({metric: self._counts[metric] for metric in Metric}),
+            self._selection_failure,
+            self._retirement_failure,
         )
 
     def _problem(
         self, operation: str, exc: Exception, record_id: UUID | None = None
     ) -> FailureObservation:
         category = JournalFailure.UNCERTAIN
+        limits: tuple[JournalCapacityLimit, ...] = ()
         if isinstance(exc, JournalError) and type(exc.failure) is JournalFailure:
             category = exc.failure
             if type(exc.record_id) is UUID:
                 record_id = exc.record_id
+            if (
+                category is JournalFailure.CAPACITY
+                and type(exc.capacity_limits) is tuple
+                and len(exc.capacity_limits) <= len(JournalCapacityLimit)
+                and all(type(limit) is JournalCapacityLimit for limit in exc.capacity_limits)
+            ):
+                limits = exc.capacity_limits
         if category is JournalFailure.CONFLICT:
             self._counts[Metric.CONFLICT] += 1
-        observation = FailureObservation(operation, category.value, record_id)
+        observation = FailureObservation(operation, category.value, record_id, limits)
         self._last_failure = observation
         return observation
 
@@ -366,6 +390,7 @@ class DeliveryCoordinator:
         validate_delivery_deadline(deadline)
         if self._attempt is not None:
             return None
+        self._selection_failure = None
         try:
             entries = self._journal().pending(limit=self._delivery_limit, after=after)
             if len(entries) > self._delivery_limit or any(
@@ -382,7 +407,7 @@ class DeliveryCoordinator:
                 deadline,
             )
         except Exception as exc:
-            self._problem("prepare_important", exc)
+            self._selection_failure = self._problem("prepare_important", exc)
             return None
 
     def _needed_by_staging(self, record: PreparedDiagnostic) -> bool:
@@ -391,6 +416,20 @@ class DeliveryCoordinator:
             and (self._needs_reconciliation or _exact_record(entry.record, record))
             for entry in self._staged
         )
+
+    def discard_routine(self) -> int:
+        """Definitively discard one bounded batch of routine entries before any invocation."""
+        discarded = 0
+        for _ in range(self._delivery_limit):
+            entry = self._admission.take(reliability=Reliability.ROUTINE)
+            if entry is None:
+                break
+            self._publish(
+                entry, PersistenceAcknowledgement(entry.record.record_id, PersistenceStatus.LOST)
+            )
+            discarded += 1
+        self._counts[Metric.ROUTINE_DISCARDED] += discarded
+        return discarded
 
     def prepare_routine(self, *, deadline: float) -> DeliveryRequest | None:
         """Take only routine entries and hold their publication references for this attempt."""
@@ -453,11 +492,12 @@ class DeliveryCoordinator:
             reports[result.record_id] = result.status
         return reports
 
-    def apply_outcome(self, outcome: DeliveryOutcome) -> bool:
+    def apply_outcome(self, outcome: DeliveryOutcome, *, defer_retirement: bool = False) -> bool:
         """Validate once, apply individual evidence, and try only authorized retirements.
 
         A matching malformed response resolves the attempt as uncertain. A stale
         response cannot resolve the current attempt or change any record.
+        Deferred retirement holds the same attempt and confirmation evidence.
         """
         attempt = self._attempt
         if (
@@ -509,12 +549,16 @@ class DeliveryCoordinator:
                 ] += 1
                 if self._routine:
                     self._counts[Metric.ROUTINE_DISCARDED] += 1
+                    self._publish(
+                        self._routine[index],
+                        PersistenceAcknowledgement(record.record_id, PersistenceStatus.LOST),
+                    )
         self._issues = tuple(issues)
         self._routine = ()
-        if self._retirements:
-            self.reconcile_retirement()
-        else:
+        if not self._retirements:
             self._attempt = None
+        elif not defer_retirement:
+            self.reconcile_retirement()
         return reports is not None
 
     def abandon_attempt(self, attempt_id: UUID) -> bool:
@@ -527,6 +571,7 @@ class DeliveryCoordinator:
         Reliable absence closes responsibility only after this owner actually
         invoked authorized retirement against the same journal resource.
         """
+        self._retirement_failure = None
         remaining: list[_Retirement] = []
         retired = 0
         for work in self._retirements:
@@ -554,7 +599,22 @@ class DeliveryCoordinator:
                 retired += 1
             except Exception as exc:
                 self._counts[Metric.RETIREMENT_FAILURE] += 1
-                self._problem("retire", exc, record.record_id)
+                problem = self._problem("retire", exc, record.record_id)
+                # A later ordinary refusal must not hide an invalidated
+                # connection. Permanent findings still take precedence.
+                recoverable_without_reopen = (
+                    JournalFailure.UNAVAILABLE,
+                    JournalFailure.STORAGE_FULL,
+                )
+                if (
+                    self._retirement_failure is None
+                    or self._retirement_failure.category in recoverable_without_reopen
+                    or (
+                        self._retirement_failure.category == JournalFailure.UNCERTAIN
+                        and problem.category not in recoverable_without_reopen
+                    )
+                ):
+                    self._retirement_failure = problem
                 remaining.append(work)
         self._counts[Metric.RETIRED] += retired
         self._retirements = remaining

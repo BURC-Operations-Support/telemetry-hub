@@ -145,11 +145,11 @@ Systemd, Docker Compose restart mechanisms and other supervisors are illustrativ
 
 ### Independent diagnostic journal
 
-[ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Downstream delivery and reconciliation, production wiring and deployment qualification remain separate work.
+[ADR 0010](adr/0010-independent-diagnostic-journal.md) and [Group L-B](work-packages/diagnostic-journal-group-lb.md) provide one composition-owned SQLite journal behind `DiagnosticJournal`. Only designated consumer code takes and persists IMPORTANT L-A records. SQLite performs independent journal retention and never sits on an ordinary producer call path. Diagnostic delivery builds on this journal through a separate consumer boundary. Production wiring and deployment qualification remain separate work.
 
 ### Diagnostic delivery and reconciliation
 
-[ADR 0011](adr/0011-diagnostic-delivery.md) approves separate L-C1–L-C4 work packages. [L-C1](work-packages/diagnostic-delivery-group-lc.md) supplies synchronous coordinator operations and a separate injected destination executor. L-C2 composes the two exclusive owners using bounded immutable mailboxes, L-C3 adds event-driven scheduling and independent retry, and L-C4 qualifies integrated lifecycle and reliability. Production composition, later execution packages, deployment policy, watchdog and recovery remain separate.
+[ADR 0011](adr/0011-diagnostic-delivery.md) approves separate L-C1–L-C4 work packages. [L-C1](work-packages/diagnostic-delivery-group-lc.md) supplies synchronous coordinator operations and a separate injected destination executor. L-C2 composes the two exclusive owners using bounded immutable mailboxes and explicit lifecycle control. L-C3 schedules bounded epochs, independent retry, weighted dispatch, pacing and capacity recovery over those owners. L-C4 closes physical SQLite storage retry and invalidated journal recovery gaps. Component qualification covers controlled process interruption, idempotent restart replay, retirement and combined failures with independent synthetic persistence. Production adapters and composition, deployment policy, hardware durability, watchdog and recovery remain separate.
 
 ## External telemetry ingress and client SDK
 

@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, replace
 from enum import Enum
-from threading import Condition, Lock
+from threading import Condition, Event, Lock
 from typing import Protocol
 from uuid import UUID
 
@@ -70,6 +70,7 @@ class VolatileAdmission:
     At least one slot must be protected from routine records. Important entries
     may use any remaining slot. A short lock guards the queue and counters.
     There are no worker threads, callbacks, sink operations or waits for space.
+    A separate event wakes the sole consumer after successful admission.
     """
 
     def __init__(self, *, capacity: int, important_reserve: int) -> None:
@@ -85,6 +86,16 @@ class VolatileAdmission:
         self._routine_pending = 0
         self._capacity_rejections = 0
         self._lock = Lock()
+        self._consumer_ready = Event()
+
+    @property
+    def consumer_ready(self) -> Event:
+        """Wake hint for the sole concurrent consumer of this admission instance.
+
+        The consumer clears before inspecting work. Producers signal only
+        after ownership is stored and the admission lock has been released.
+        """
+        return self._consumer_ready
 
     def admit(self, entry: PendingDiagnostic) -> AdmissionOutcome:
         """Transfer ownership without eviction, or count and report capacity refusal."""
@@ -100,7 +111,8 @@ class VolatileAdmission:
                 return AdmissionOutcome.REJECTED
             self._entries.append(entry)
             self._routine_pending += routine
-            return AdmissionOutcome.ACCEPTED
+        self._consumer_ready.set()
+        return AdmissionOutcome.ACCEPTED
 
     def take(self, *, reliability: Reliability | None = None) -> PendingDiagnostic | None:
         """Transfer the next overall or next matching entry without waiting.

@@ -23,6 +23,7 @@ from telemetryhub.diagnostic_delivery import (
     DeliveryRequest,
     DeliveryStatus,
     DiagnosticDestination,
+    ExecutionFailure,
     RecordOutcome,
 )
 from telemetryhub.diagnostic_journal import JournalError, JournalFailure, JournalUsage
@@ -517,9 +518,55 @@ def _routine() -> None:
         assert counts[Metric.ROUTINE_DISCARDED] == 2 and counts[Metric.DESTINATION_UNCERTAIN] == 1
         assert counts[Metric.DOWNSTREAM_CONFIRMED] == 1 and counts[Metric.CONFLICT] == 1
         assert receipts[0].confirm(timeout=0).status is PersistenceStatus.PERSISTED
+        assert receipts[1].confirm(timeout=0).status is PersistenceStatus.LOST
         assert receipts[2].confirm(timeout=0).status is PersistenceStatus.UNCERTAIN
+        assert receipts[3].confirm(timeout=0).status is PersistenceStatus.LOST
         assert all(not r.confirm(timeout=0).journal_committed for r in receipts)
         assert list(destination.committed.values()) == [request.records[0]]
+
+
+def _routine_discard_evidence() -> None:
+    with case() as (owner, _, logger, coordinator, destination, executor):
+        expired = submit(logger, Reliability.ROUTINE)
+        unrelated = submit(logger)
+        request = coordinator.prepare_routine(deadline=4.0)
+        assert request is not None
+        report = executor.execute(request)
+        assert not destination.attempts
+        assert coordinator.apply_outcome(report)
+        assert expired.confirm(timeout=0).status is PersistenceStatus.LOST
+        assert not coordinator.apply_outcome(report)
+        assert coordinator.state().counts[Metric.ROUTINE_DISCARDED] == 1
+
+        for report_kind in ("missing", "malformed", "adapter-deadline"):
+            receipt = submit(logger, Reliability.ROUTINE)
+            request = coordinator.prepare_routine(deadline=DEADLINE)
+            assert request is not None
+            if report_kind == "missing":
+                assert coordinator.abandon_attempt(request.attempt_id)
+            elif report_kind == "malformed":
+                report = DeliveryOutcome(
+                    request.attempt_id,
+                    (RecordOutcome(uuid4(), DeliveryStatus.TRANSIENT_FAILURE),),
+                )
+                assert not coordinator.apply_outcome(report)
+            else:
+                with patch.object(
+                    destination,
+                    "persist",
+                    return_value=DeliveryOutcome(
+                        request.attempt_id, failure=ExecutionFailure.DEADLINE
+                    ),
+                ) as persist:
+                    coordinator.apply_outcome(executor.execute(request))
+                    persist.assert_called_once_with(request)
+            result = receipt.confirm(timeout=0)
+            assert result.status is PersistenceStatus.UNCERTAIN
+            assert not result.journal_committed and not result.journal_retired
+        result = expired.confirm(timeout=0)
+        assert not result.journal_committed and not result.journal_retired
+        assert unrelated.confirm(timeout=0).status is PersistenceStatus.PENDING
+        assert owner.journal.usage() == JournalUsage(0, 0)
 
 
 def _real_staging_conflict() -> None:
@@ -602,6 +649,7 @@ DestinationExecutor(object(),limit=1)
         "malformed",
         "retirement",
         "routine",
+        "routine-discard-evidence",
         "bounded",
         "real-staging-conflict",
     ],
@@ -622,6 +670,7 @@ if __name__ == "__main__":
         "malformed": _malformed,
         "retirement": _retirement,
         "routine": _routine,
+        "routine-discard-evidence": _routine_discard_evidence,
         "bounded": _bounded,
         "real-staging-conflict": _real_staging_conflict,
     }
