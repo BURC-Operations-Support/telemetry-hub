@@ -48,7 +48,7 @@ Logical record-count and payload-byte limits are distinct from a physical alloca
 
 One logical watchdog per application instance pulls facts from subsystem owners and independently assesses declared capabilities. Assessment must remain accessible during diagnostic failure. Distinguish observed facts, inferred conditions and confirmed diagnoses from unknown or insufficiently observable conditions. Treat missing, invalid, stale or contradictory evidence according to the decisions it can support. Use monotonic time and distinguish acquisition time from source evidence time. The [watchdog work package](work-packages/watchdog.md) defines the capability states and assessment contracts under [ADR 0012](adr/0012-watchdog-capability-assessment.md).
 
-Preserve independently safe capabilities during dependency failure and retain recoverable work within configured resources. Require positive, capability-specific evidence for restoration. The watchdog has no corrective authority.
+Preserve independently safe capabilities during dependency failure and retain recoverable work within configured resources. Require positive, capability-specific evidence for restoration. A current evidence gap must leave previously established consequential failure evidence unresolved until explicitly resolved in its scope. Keep historical evidence and watchdog lifecycle separate from current capability assessment. The watchdog has no corrective authority.
 
 ## REL-09 — Authorized recovery and external supervision
 

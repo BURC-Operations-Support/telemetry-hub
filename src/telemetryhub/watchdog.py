@@ -160,20 +160,33 @@ class Watchdog:
         """Pull once, then evaluate with the supplied capability criterion."""
         if type(capability) is not Capability:
             raise ValueError("An explicit watchdog capability is required.")
+        facts, acquired_at = self._observe(provider)
+        return self._interpret(capability, facts, acquired_at, criteria)
+
+    def _observe[T](self, provider: ObservationProvider[T]) -> tuple[T | EvidenceGap, float | None]:
+        """Capture one source for synchronous use or an autonomous observation group."""
         try:
             facts = provider.observe()
         except Exception:
             # Acquisition failure says nothing about the subsystem's condition.
-            result = AssessmentResult.unknown(EvidenceGap.ACQUISITION_FAILED)
-            return CapabilityAssessment(capability, self._now(), None, result)
+            return EvidenceGap.ACQUISITION_FAILED, None
+        return facts, self._now()
 
-        acquired_at = self._now()
+    def _interpret[T](
+        self,
+        capability: Capability,
+        facts: T | EvidenceGap,
+        acquired_at: float | None,
+        criteria: AssessmentCriteria[T],
+    ) -> CapabilityAssessment:
+        """Preserve per-capability assessment time when sharing source acquisition."""
         assessed_at = self._now()
-        if assessed_at < acquired_at:
+        if acquired_at is not None and assessed_at < acquired_at:
             raise ValueError("Watchdog clock moved backwards during evaluation.")
         if isinstance(facts, EvidenceGap):
             result = AssessmentResult.unknown(facts)
         else:
+            assert acquired_at is not None
             result = criteria(facts, ObservationTime(acquired_at, assessed_at))
             if type(result) is not AssessmentResult:
                 raise ValueError("Criterion must return a watchdog assessment result.")
